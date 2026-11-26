@@ -17,10 +17,13 @@ Residual (expected): kill → 4 redelivered; pause → 4 lease_overlap; broker-r
 ## 2026-11-25 — apalis 1.2.0 (apalis-redis, apalis-postgres), same workload
 | Finding | Evidence | Status |
 |---|---|---|
-| apalis-redis: Redis restart (~250 ms) → every worker's `run()` returns `Err(PollNextError(broken pipe))` ~300 ms after broker returns; no in-process recovery | 9/9 runs, two timing configs (1s×2, 5s×2) | Robustness/docs issue, not data loss. Jobs remain in Redis; with `--supervise`: 0 lost, 0 concurrent. Prior issues #49, #492 (closed). Not yet reported upstream. |
-| apalis-postgres: no lost or concurrent executions under kill / pause / broker-restart | 9 runs | clean |
+| apalis-redis: Redis restart (~250 ms) → `Worker::run()` returns `Err(PollNextError(broken pipe))`; no in-process recovery | 9/9 harness runs; standalone repro | Robustness issue, no data loss. Related to #76 (closed via #102) in apalis-dev/apalis-redis |
+| apalis-redis: the opt-in fix, `Monitor::should_restart`, restarts the worker under the same name; `register_worker.lua` rejects it ("worker is still active within threshold") for ~30 s, and restarts have no backoff | 95,688 failed restarts in ~25 s; Redis 14,281 ops/s vs 18 steady; worker CPU 34% | Not yet reported upstream |
+| Workaround: new worker name per restart → recovers in <10 s; old worker's in-flight jobs re-enqueued after `orphaned_duration` (default 300 s; observed +300–330 s) | 60/60 jobs completed, 8 ran twice (acks lost — at-least-once) | confirmed |
+| apalis-postgres: no lost or concurrent executions under kill / pause / broker-restart | 9 runs (checker v0.1) | clean; re-running in v0.2 matrix |
 
 **Retracted during analysis (do not report):**
+- "in-flight jobs of a dead worker are never recovered" (2026-11-26) → I assumed `missed_heartbeats` defaults to 3 (90 s); it is 10 (300 s). Recovery observed at +300–330 s.
 - "56–68 jobs lost" on Redis restart → actually workers exited; jobs were still in Redis.
 - "4–14 concurrent executions" → checker bug (self-exited workers' executions weren't closed). Fixed in chaos.py.
 - "killing one worker makes healthy workers exit (`worker not registered`)" → only with my aggressive 2s orphan window; gone at 10s. My config, not an apalis bug.
@@ -38,3 +41,9 @@ Residual (expected): kill → 4 redelivered; pause → 4 lease_overlap; broker-r
 - Open: broker-restart duplicates in reliable mode (12–22%) are much higher than asyncq (1–6%); cause not investigated.
 - Open: pause produced no redelivery despite pause (5s) > visibility_timeout (2s); needs a dedicated test before any claim.
 - 3 seeds per cell; not yet enough for rates with confidence intervals.
+
+## Methodology change — 2026-11-26 (checker v0.2)
+All results above were produced with checker v0.1 settings that differed per queue (e.g. apalis 2 s vs 10 s
+orphan windows) and are archived, not pooled. The v0.2 matrix (`run_matrix.sh`) uses identical settings for
+every queue (10 s failure budget, 15 s pause, jittered faults, 10 seeds per cell) and is summarized with
+`report.py` (rates with 95% Wilson intervals). Paper numbers will come only from v0.2 runs.

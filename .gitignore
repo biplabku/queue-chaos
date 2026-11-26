@@ -5,3 +5,5 @@ results*/
 # private notes, not part of the tool
 paper/
 upstream/
+out.txt
+err.txt

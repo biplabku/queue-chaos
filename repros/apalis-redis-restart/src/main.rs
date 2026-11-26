@@ -1,0 +1,59 @@
+//! Minimal repro: a brief Redis restart makes apalis-redis workers exit.
+//!   cargo run -- plain     # README setup: WorkerBuilder::...run()
+//!   cargo run -- monitor   # Monitor with should_restart(|_, _| true)
+//!   cargo run -- monitor-unique  # same, but a new worker name per restart
+//! Env: REDIS_URL (default redis://127.0.0.1:6393)
+use std::time::Duration;
+
+use apalis::prelude::*;
+use apalis_redis::RedisStorage;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Job(u32);
+
+async fn handle(job: Job) -> Result<(), BoxDynError> {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    println!("done {}", job.0);
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    let mode = std::env::args().nth(1).unwrap_or_else(|| "plain".into());
+    let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6393".into());
+    let conn = apalis_redis::connect(url.as_str()).await.expect("connect");
+
+    let mut storage = RedisStorage::new(conn.clone());
+    for i in 0..60 {
+        storage.push(Job(i)).await.expect("push");
+    }
+    println!("enqueued 60 jobs; mode={mode}");
+
+    if mode.starts_with("monitor") {
+        let unique = mode == "monitor-unique";
+        let res = Monitor::new()
+            .register(move |restarts| {
+                let name = if unique { format!("repro-worker-{restarts}") } else { "repro-worker".into() };
+                WorkerBuilder::new(name)
+                    .backend(RedisStorage::new(conn.clone()))
+                    .concurrency(2)
+                    .build(handle)
+            })
+            .should_restart(|_, err| {
+                eprintln!("worker error, restarting: {err:?}");
+                true
+            })
+            .run()
+            .await;
+        eprintln!("monitor returned: {res:?}");
+    } else {
+        let res = WorkerBuilder::new("repro-worker")
+            .backend(storage)
+            .concurrency(2)
+            .build(handle)
+            .run()
+            .await;
+        eprintln!("worker returned: {res:?}");
+    }
+}
