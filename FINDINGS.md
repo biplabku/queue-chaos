@@ -105,3 +105,28 @@ Rates are over all jobs in the cell with 95% Wilson intervals (descriptive; jobs
 ## Data
 `data/results-v0.2-2026-11-26.tar.gz`: raw per-run events, verdicts and broker dumps for the v0.2 matrix.
 Regenerate the table: `mkdir r && tar -xzf data/results-v0.2-2026-11-26.tar.gz -C r && python3 report.py r`.
+
+## 2026-11-26 — Checker v0.3 and what it changed
+**Methodology flaw in v0.2 (affects the table above):** runs ended when all jobs finished, so faster queues
+received fewer faults (e.g. asyncq got 1 broker restart per run, Celery 3+ kills). Cross-queue comparisons in the
+v0.2 table therefore used **unequal fault exposure**. v0.3 fixes this:
+- steady arrivals (`--rate` jobs/s for the whole fault window), so every queue is busy when faults hit;
+- exactly `--faults N` faults per run (one per equal slot, jittered); non-blocking pauses;
+- `faults_injected` recorded per run and shown as `faults/run` in `report.py`;
+- `dup_unexplained`: duplicate completions not accounted for by a kill/exit/pause of the involved workers or a
+  broker restart in between — the residue that needs a human look;
+- control: asyncq **0.1.9** (known double-reap bug) is flagged in every seed (8 concurrent + 8 unexplained
+  duplicates per run), so the new rules do not hide real bugs.
+
+**asyncq bug #5 (found with v0.3), fixed in 0.2.1:** every Redis state transition (claim, reap, ack/nack,
+delayed promotion) ran as several commands; a worker killed in between stranded the job in no structure.
+Stress test (kill every 0.2 s, 100 jobs/s, 2 × 120 s per version):
+
+| version | jobs | kills | lost | orphaned job hashes at end |
+|---|---|---|---|---|
+| asyncq 0.2.0 | 24,000 | 1,200 | **23** | 186, 214 |
+| claim-only fix | 24,000 | 1,200 | 12 | 43, 40 |
+| asyncq 0.2.1 (all transitions atomic) | 23,900 | 1,200 | **0** | 0, 0 |
+
+**BullMQ 6.7.10 adapter added** (Redis; `maxStalledCount` left at default 1). Smoke runs only so far; results come
+from the v0.3 matrix.

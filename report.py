@@ -11,8 +11,8 @@ interval is narrower than a per-run analysis would give.
 import glob, json, math, os, re, sys
 from collections import defaultdict
 
-CHECKER_VERSION = "0.2"
-CLASSES = ["lost", "concurrent", "dup_complete", "lease_overlap", "redelivered"]
+CHECKER_VERSION = os.environ.get("CHECKER_VERSION", "0.3")  # e.g. CHECKER_VERSION=0.2 for the v0.2 table
+CLASSES = ["lost", "concurrent", "dup_complete", "dup_unexplained", "lease_overlap", "redelivered"]
 
 
 def wilson(k, n, z=1.96):
@@ -32,7 +32,7 @@ def queue_name(cfg):
 
 def main():
     dirs = sys.argv[1:] or sorted(d for d in glob.glob("results*") if "archive" not in d)
-    groups = defaultdict(lambda: {"runs": 0, "jobs": 0, "exits": 0, **{c: 0 for c in CLASSES}})
+    groups = defaultdict(lambda: {"runs": 0, "jobs": 0, "exits": 0, "faults": 0, **{c: 0 for c in CLASSES}})
     for d in dirs:
         for f in glob.glob(os.path.join(d, "*.json")):
             r = json.load(open(f))
@@ -46,9 +46,10 @@ def main():
             g["runs"] += 1
             g["jobs"] += res["jobs"]
             g["exits"] += len(r.get("worker_exits", []))
+            g["faults"] += r.get("faults_injected", 0)
             for c in CLASSES:
-                g[c] += len(res[c])
-    hdr = ["queue", "backend", "mode", "fault", "runs"] + CLASSES + ["worker_exits"]
+                g[c] += len(res.get(c, []))
+    hdr = ["queue", "backend", "mode", "fault", "runs", "faults/run", "jobs"] + CLASSES + ["worker_exits"]
     print("| " + " | ".join(hdr) + " |")
     print("|" + "---|" * len(hdr))
     for key in sorted(groups):
@@ -59,7 +60,8 @@ def main():
             lo, hi = wilson(k, n)
             cells.append(f"{100*k/n:.1f}% [{100*lo:.1f}–{100*hi:.1f}]" if k else "0")
         q, b, m, f, sup = key
-        print(f"| {q} | {b} | {m} | {f}{' (' + sup + ')' if sup else ''} | {g['runs']} | "
+        fpr = f"{g['faults']/g['runs']:.1f}" if CHECKER_VERSION >= "0.3" else "n/a"
+        print(f"| {q} | {b} | {m} | {f}{' (' + sup + ')' if sup else ''} | {g['runs']} | {fpr} | {g['jobs']} | "
               + " | ".join(cells) + f" | {g['exits']} |")
 
 

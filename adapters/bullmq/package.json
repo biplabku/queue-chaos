@@ -1,0 +1,9 @@
+{
+  "name": "chaos-adapter-bullmq",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bullmq": "6.7.10",
+    "ioredis": "6.1.0"
+  }
+}

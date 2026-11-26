@@ -13,6 +13,9 @@ pause, broker restart), and checks every job's execution history:
                     separately so it is never counted as a bug
   redelivered       job restarted after its worker was killed (expected under
                     at-least-once; reported, not a failure)
+  dup_unexplained   subset of dup_complete where nothing happened to the earlier
+                    execution's worker (kill/exit/pause) and no broker restart
+                    occurred between its END and the next START -> investigate
 
 Standard library only. See README.md for the adapter protocol.
 """
@@ -26,7 +29,7 @@ BACKENDS = {
                      env={"POSTGRES_PASSWORD": "chaos", "POSTGRES_DB": "chaos"},
                      url="postgres://postgres:chaos@127.0.0.1:5440/chaos"),
 }
-CHECKER_VERSION = "0.2"  # bump whenever classification logic changes; report.py never pools versions
+CHECKER_VERSION = "0.3"  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
 
 
@@ -70,6 +73,11 @@ class Run:
     def __init__(self, a, url):
         self.a, self.url = a, url
         self.events, self.lock = [], threading.Lock()
+        self.broker_lock = threading.Lock()   # producer never enqueues during a broker restart
+        self.enqueued = a.jobs
+        self.producing = False
+        self.faults_injected = 0
+        self.paused = set()
         self.procs = {}          # slot -> (wid, Popen)
         self.exits = []          # (wid, returncode, ms, stderr tail) for workers that exited on their own
         self.incarnation = defaultdict(int)
@@ -99,7 +107,8 @@ class Run:
                 self.log(parts[0], int(parts[1]), parts[2], int(parts[3]))
 
     def inject(self, cname):
-        slot = random.randrange(self.a.workers)
+        free = [i for i in range(self.a.workers) if i not in self.paused] or list(range(self.a.workers))
+        slot = random.choice(free)
         wid, p = self.procs[slot]
         f = self.a.fault
         if f == "kill":
@@ -107,15 +116,22 @@ class Run:
             self.log("KILL", -1, wid, now_ms())
             self.spawn(slot)
         elif f == "pause":
+            # non-blocking: other faults and the producer keep going while this worker is frozen
             sig(p, signal.SIGSTOP)
             self.log("PAUSE", -1, wid, now_ms())
-            time.sleep(self.a.pause_s)
-            sig(p, signal.SIGCONT)
-            self.log("RESUME", -1, wid, now_ms())
+            self.paused.add(slot)
+
+            def resume(p=p, wid=wid, slot=slot):
+                sig(p, signal.SIGCONT)
+                self.log("RESUME", -1, wid, now_ms())
+                self.paused.discard(slot)
+            threading.Timer(self.a.pause_s, resume).start()
         elif f == "broker-restart":
-            self.log("BROKER_DOWN", -1, "-", now_ms())
-            sh("docker", "restart", cname)
-            self.log("BROKER_UP", -1, "-", now_ms())
+            with self.broker_lock:
+                self.log("BROKER_DOWN", -1, "-", now_ms())
+                sh("docker", "restart", cname)
+                self.log("BROKER_UP", -1, "-", now_ms())
+        self.faults_injected += 1
 
     def check_exits(self):
         for slot, (wid, p) in list(self.procs.items()):
@@ -129,29 +145,63 @@ class Run:
                     self.procs[slot] = (wid, _Exited())
 
     def done(self):
+        if self.producing:
+            return False
         with self.lock:
-            return len({e[1] for e in self.events if e[0] == "END"}) >= self.a.jobs
+            return len({e[1] for e in self.events if e[0] == "END"}) >= self.enqueued
+
+    def produce(self, enq):
+        """Steady arrivals: `rate` jobs per second for the whole fault window."""
+        a, nid = self.a, 0
+        per = max(1, int(a.rate))
+        t_end = time.time() + a.fault_window
+        while time.time() < t_end:
+            t = time.time()
+            with self.broker_lock:
+                enq(nid, nid + per, a.work_ms)
+            nid += per
+            self.enqueued = nid
+            time.sleep(max(0.0, 1.0 - (time.time() - t)))
+        self.producing = False
+
+    def fault_times(self, t0):
+        """Exactly --faults faults, one at a jittered point inside each equal slot of the window."""
+        n, w = self.a.faults, self.a.fault_window
+        return [t0 + (i + random.uniform(0.2, 0.8)) * w / n for i in range(n)]
 
     def go(self, cname):
         a = self.a
         n_long = a.jobs // a.long_every if a.long_every else 0
         split = a.jobs - n_long
-        enq = lambda *x: subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.env, check=True)
-        enq(0, split, a.work_ms)
-        if n_long:  # long jobs (longer than the stuck timeout) take the last ids
-            enq(split, a.jobs, a.long_ms)
+        enq = lambda *x: subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.env, check=True,
+                                        stdout=subprocess.DEVNULL)
+        if a.rate:
+            self.enqueued, self.producing = 0, True
+        else:
+            enq(0, split, a.work_ms)
+            if n_long:  # long jobs (longer than the stuck timeout) take the last ids
+                enq(split, a.jobs, a.long_ms)
         for s in range(a.workers):
             self.spawn(s)
         t0 = time.time()
+        if a.rate:
+            threading.Thread(target=self.produce, args=(enq,), daemon=True).start()
+        planned = self.fault_times(t0) if a.faults else []
         next_fault = t0 + a.fault_every
         while time.time() - t0 < a.fault_window + a.drain:
             self.check_exits()
-            if self.done():
+            if self.done() and not planned and not self.paused:
                 break
-            if a.fault != "none" and time.time() < t0 + a.fault_window and time.time() >= next_fault:
-                self.inject(cname)
-                # jitter (seeded) so different seeds hit different execution points
-                next_fault = time.time() + a.fault_every * random.uniform(0.5, 1.5)
+            now = time.time()
+            if a.fault != "none":
+                if planned:
+                    if now >= planned[0]:
+                        planned.pop(0)
+                        self.inject(cname)
+                elif not a.faults and now < t0 + a.fault_window and now >= next_fault:
+                    self.inject(cname)
+                    # jitter (seeded) so different seeds hit different execution points
+                    next_fault = time.time() + a.fault_every * random.uniform(0.5, 1.5)
             time.sleep(0.1)
         time.sleep(1.0)  # let in-flight END lines arrive
         for _, p in self.procs.values():
@@ -197,13 +247,33 @@ def analyze(events, jobs, end_ms, stuck_ms):
             for x in reversed(execs[job]):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
-    res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], concurrent=[], lease_overlap=[], redelivered=[])
+    res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[])
+    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP")]
+    worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
+    for e in events:
+        if e[0] in ("KILL", "EXIT", "PAUSE"):
+            worker_faults[e[2]].append(e[3])
+
+    def explained(first, second):
+        # first/second = [wid, start, end]. A duplicate is explained when
+        #  - the first worker was hit (kill/exit/pause) or the broker restarted between the
+        #    first START and the second START (the ack may have been lost), or
+        #  - the second worker was frozen during the lease window before it started (it ran a
+        #    stale claim after the job was reaped and completed elsewhere)
+        lo, hi = first[1], second[1]
+        if any(lo <= t <= hi for t in worker_faults[first[0]]) or any(lo <= t <= hi for t in broker):
+            return True
+        return any(p0 <= hi and p1 >= lo - stuck_ms for p0, p1 in pauses[second[0]])
     for j in range(jobs):
         xs = execs.get(j, [])
         ends = sum(1 for x in xs if x[2] is not None)
         if ends == 0: res["lost"].append(j)
         elif ends == 1: res["completed_once"] += 1
-        else: res["dup_complete"].append(j)
+        else:
+            res["dup_complete"].append(j)
+            done = sorted((x for x in xs if x[2] is not None), key=lambda x: x[1])
+            if not all(explained(done[i], done[i + 1]) for i in range(len(done) - 1)):
+                res["dup_unexplained"].append(j)
         if any(x[2] is None and x[0] in killed for x in xs) and len(xs) > 1:
             res["redelivered"].append(j)
         # interval of an execution: until END, else until its worker was killed, else run end
@@ -233,6 +303,10 @@ def main():
     ap.add_argument("--pause-s", type=float, default=5.0)
     ap.add_argument("--fault-window", type=float, default=20.0)
     ap.add_argument("--drain", type=float, default=40.0)
+    ap.add_argument("--rate", type=float, default=0,
+                    help="steady arrivals: jobs/s for the whole fault window (0 = enqueue --jobs up front)")
+    ap.add_argument("--faults", type=int, default=0,
+                    help="inject exactly N faults, one per equal slot of the window (0 = every --fault-every s)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--supervise", action="store_true",
                     help="restart workers that exit on their own (like systemd/k8s would)")
@@ -246,7 +320,7 @@ def main():
     finally:
         broker_state = dump_broker(a.backend, cname)
         sh("docker", "rm", "-f", cname, check=False)
-    res = analyze(r.events, a.jobs, r.end_ms, a.stuck_ms)
+    res = analyze(r.events, r.enqueued, r.end_ms, a.stuck_ms)
     os.makedirs(a.out, exist_ok=True)
     tag = f"{a.backend}-{a.fault}-seed{a.seed}-{int(time.time())}"
     with open(f"{a.out}/{tag}.events.tsv", "w") as f:
@@ -255,9 +329,10 @@ def main():
         f.write("\n".join(broker_state) + "\n")
     with open(f"{a.out}/{tag}.json", "w") as f:
         json.dump(dict(checker_version=CHECKER_VERSION, mode=os.environ.get("CHAOS_MODE", ""),
+                       faults_injected=r.faults_injected, jobs_enqueued=r.enqueued,
                        config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
-    print(f"{tag}: jobs={a.jobs} completed_once={res['completed_once']} lost={len(res['lost'])} "
-          f"dup_complete={len(res['dup_complete'])} concurrent={len(res['concurrent'])} "
+    print(f"{tag}: jobs={r.enqueued} faults={r.faults_injected} completed_once={res['completed_once']} lost={len(res['lost'])} "
+          f"dup_complete={len(res['dup_complete'])} dup_unexplained={len(res['dup_unexplained'])} concurrent={len(res['concurrent'])} "
           f"lease_overlap={len(res['lease_overlap'])} "
           f"redelivered={len(res['redelivered'])} worker_exits={len(r.exits)}")
     for wid, rc, _, tail in r.exits[:2]:

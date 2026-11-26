@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the BullMQ adapter like any other binary.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec node "$DIR/adapter.mjs" "$@"

@@ -1,0 +1,14 @@
+[package]
+name = "chaos-adapter-asyncq-019"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+asyncq = "=0.1.9"
+asyncq-redis = "=0.1.9"
+asyncq-postgres = "=0.1.9"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
