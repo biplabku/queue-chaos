@@ -1,0 +1,7 @@
+target/
+.venv/
+__pycache__/
+results*/
+# private notes, not part of the tool
+paper/
+upstream/

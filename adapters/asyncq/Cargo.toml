@@ -1,0 +1,14 @@
+[package]
+name = "chaos-adapter-asyncq"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+asyncq = { git = "https://github.com/biplabku/asyncq", tag = "v0.2.0" }
+asyncq-redis = { git = "https://github.com/biplabku/asyncq", tag = "v0.2.0" }
+asyncq-postgres = { git = "https://github.com/biplabku/asyncq", tag = "v0.2.0" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }

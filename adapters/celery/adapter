@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the Celery adapter like any other binary.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$DIR/.venv/bin/python" "$DIR/adapter.py" "$@"

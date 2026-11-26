@@ -1,0 +1,114 @@
+//! queue-chaos adapter for apalis 1.2 (Redis and Postgres backends).
+//! Same protocol as the asyncq adapter; see ../../README.md.
+//!
+//! apalis detects dead workers per worker (not per job): a worker is orphaned
+//! after heartbeat_interval × missed_heartbeats. We map CHAOS_STUCK_MS onto that
+//! (interval = stuck/2, missed = 2) so both queues get the same failure budget.
+
+use std::io::Write;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use apalis::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChaosJob {
+    id: u64,
+    work_ms: u64,
+}
+
+fn emit(kind: &str, id: u64) {
+    let wid = std::env::var("CHAOS_WORKER_ID").unwrap_or_default();
+    let ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{kind} {id} {wid} {ms}");
+    let _ = out.flush();
+}
+
+async fn handle(job: ChaosJob) -> Result<(), BoxDynError> {
+    emit("START", job.id);
+    tokio::time::sleep(Duration::from_millis(job.work_ms)).await;
+    emit("END", job.id);
+    Ok(())
+}
+
+fn env_u64(k: &str, d: u64) -> u64 {
+    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+}
+
+fn heartbeat() -> Duration {
+    Duration::from_millis(env_u64("CHAOS_STUCK_MS", 2000) / 2)
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let url = std::env::var("CHAOS_URL").expect("CHAOS_URL");
+    let concurrency = env_u64("CHAOS_CONCURRENCY", 4) as usize;
+    let cmd = args.get(1).map(String::as_str);
+    if cmd == Some("work") {
+        std::env::set_var("CHAOS_WORKER_ID", &args[2]);
+    }
+    let jobs = || {
+        let start: u64 = args[2].parse().expect("start");
+        let end: u64 = args[3].parse().expect("end");
+        let work_ms: u64 = args[4].parse().expect("work_ms");
+        (start..end).map(move |id| ChaosJob { id, work_ms })
+    };
+
+    match std::env::var("CHAOS_BACKEND").as_deref() {
+        Ok("postgres") => {
+            let pool = apalis_postgres::PgPool::connect(&url).await.expect("pg connect");
+            apalis_postgres::PostgresStorage::setup(&pool).await.expect("setup");
+            let cfg = apalis_postgres::Config::default()
+                .heartbeat_interval(heartbeat())
+                .missed_heartbeats(2);
+            let mut storage = apalis_postgres::PostgresStorage::new(&pool).with_config(cfg);
+            match cmd {
+                Some("enqueue") => {
+                    for j in jobs() {
+                        storage.push(j).await.expect("push");
+                    }
+                }
+                Some("work") => {
+                    let w = WorkerBuilder::new(args[2].clone())
+                        .backend(storage)
+                        .concurrency(concurrency)
+                        .build(handle);
+                    if let Err(e) = w.run().await {
+                        eprintln!("worker exited with error: {e:?}");
+                        std::process::exit(1);
+                    }
+                    eprintln!("worker run() returned Ok");
+                }
+                _ => panic!("usage"),
+            }
+        }
+        _ => {
+            let conn = apalis_redis::connect(url.as_str()).await.expect("redis connect");
+            let cfg = apalis_redis::Config::default()
+                .heartbeat_interval(heartbeat())
+                .missed_heartbeats(2);
+            let mut storage = apalis_redis::RedisStorage::new(conn).with_config(cfg);
+            match cmd {
+                Some("enqueue") => {
+                    for j in jobs() {
+                        storage.push(j).await.expect("push");
+                    }
+                }
+                Some("work") => {
+                    let w = WorkerBuilder::new(args[2].clone())
+                        .backend(storage)
+                        .concurrency(concurrency)
+                        .build(handle);
+                    if let Err(e) = w.run().await {
+                        eprintln!("worker exited with error: {e:?}");
+                        std::process::exit(1);
+                    }
+                    eprintln!("worker run() returned Ok");
+                }
+                _ => panic!("usage"),
+            }
+        }
+    }
+}
