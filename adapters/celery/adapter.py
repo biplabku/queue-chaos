@@ -1,6 +1,6 @@
 """queue-chaos adapter for Celery (Redis broker). Protocol: see ../../README.md.
 
-CHAOS_CELERY_MODE:
+CHAOS_MODE:
   default   Celery defaults (task acked when it starts -> documented at-most-once)
   reliable  task_acks_late + task_reject_on_worker_lost (documented at-least-once setup)
 CHAOS_STUCK_MS maps to the Redis transport's visibility_timeout (seconds, min 1).
@@ -18,7 +18,7 @@ app.conf.update(
     broker_connection_retry_on_startup=True,
     broker_transport_options={"visibility_timeout": stuck_s},
 )
-if os.environ.get("CHAOS_CELERY_MODE", "default") == "reliable":
+if os.environ.get("CHAOS_MODE", "default") == "reliable":
     app.conf.update(task_acks_late=True, task_reject_on_worker_lost=True)
 
 

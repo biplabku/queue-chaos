@@ -26,6 +26,7 @@ BACKENDS = {
                      env={"POSTGRES_PASSWORD": "chaos", "POSTGRES_DB": "chaos"},
                      url="postgres://postgres:chaos@127.0.0.1:5440/chaos"),
 }
+CHECKER_VERSION = "0.2"  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
 
 
@@ -231,7 +232,8 @@ def main():
     with open(f"{a.out}/{tag}.events.tsv", "w") as f:
         f.writelines("\t".join(map(str, e)) + "\n" for e in sorted(r.events, key=lambda e: e[3]))
     with open(f"{a.out}/{tag}.json", "w") as f:
-        json.dump(dict(config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
+        json.dump(dict(checker_version=CHECKER_VERSION, mode=os.environ.get("CHAOS_MODE", ""),
+                       config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
     print(f"{tag}: jobs={a.jobs} completed_once={res['completed_once']} lost={len(res['lost'])} "
           f"dup_complete={len(res['dup_complete'])} concurrent={len(res['concurrent'])} "
           f"lease_overlap={len(res['lease_overlap'])} "

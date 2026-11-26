@@ -31,6 +31,9 @@ python3 chaos.py --adapter adapters/asyncq/target/release/chaos-adapter-asyncq -
 ```
 Each run writes `results/<tag>.events.tsv` (raw timeline) and `results/<tag>.json` (config + verdict).
 
+Full study: `./run_matrix.sh 10 results` (same settings for every queue), then `python3 report.py` for a
+per-queue table with 95% confidence intervals. Results are stamped with a checker version and never pooled across versions.
+
 ## Adapter protocol (to add another queue)
 A binary that reads `CHAOS_BACKEND`, `CHAOS_URL`, `CHAOS_STUCK_MS`, `CHAOS_CONCURRENCY` and supports:
 - `enqueue <start> <end> <work_ms>`: enqueue jobs with ids `start..end`, then exit
