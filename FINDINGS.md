@@ -18,7 +18,7 @@ Residual (expected): kill → 4 redelivered; pause → 4 lease_overlap; broker-r
 | Finding | Evidence | Status |
 |---|---|---|
 | apalis-redis: Redis restart (~250 ms) → `Worker::run()` returns `Err(PollNextError(broken pipe))`; no in-process recovery | 9/9 harness runs; standalone repro | Robustness issue, no data loss. Related to #76 (closed via #102) in apalis-dev/apalis-redis |
-| apalis-redis: the opt-in fix, `Monitor::should_restart`, restarts the worker under the same name; `register_worker.lua` rejects it ("worker is still active within threshold") for ~30 s, and restarts have no backoff | 95,688 failed restarts in ~25 s; Redis 14,281 ops/s vs 18 steady; worker CPU 34% | Not yet reported upstream |
+| apalis-redis: the opt-in fix, `Monitor::should_restart`, restarts the worker under the same name; `register_worker.lua` rejects it ("worker is still active within threshold") for ~30 s, and restarts have no backoff | 95,688 failed restarts in ~25 s; Redis 14,281 ops/s vs 18 steady; worker CPU 34% | Reported: apalis-dev/apalis-redis#127 (2026-11-26) |
 | Workaround: new worker name per restart → recovers in <10 s; old worker's in-flight jobs re-enqueued after `orphaned_duration` (default 300 s; observed +300–330 s) | 60/60 jobs completed, 8 ran twice (acks lost — at-least-once) | confirmed |
 | apalis-postgres: no lost or concurrent executions under kill / pause / broker-restart | 9 runs (checker v0.1) | clean; re-running in v0.2 matrix |
 
@@ -47,3 +47,59 @@ All results above were produced with checker v0.1 settings that differed per que
 orphan windows) and are archived, not pooled. The v0.2 matrix (`run_matrix.sh`) uses identical settings for
 every queue (10 s failure budget, 15 s pause, jittered faults, 10 seeds per cell) and is summarized with
 `report.py` (rates with 95% Wilson intervals). Paper numbers will come only from v0.2 runs.
+
+## 2026-11-26 — v0.2 matrix results (identical settings for all queues)
+Settings: 200 jobs/run, 3 workers × 4 concurrency, 10 s failure budget, faults every ~5 s (jittered) for 30 s,
+15 s pause, 60 s drain; 10 seeds per fault (30 for Celery reliable broker-restart), 3 for the no-fault baseline.
+Rates are over all jobs in the cell with 95% Wilson intervals (descriptive; jobs within a run are not independent).
+
+| queue | backend | mode | fault | runs | lost | concurrent | dup_complete | lease_overlap | redelivered | worker_exits |
+|---|---|---|---|---|---|---|---|---|---|---|
+| apalis | postgres | - | broker-restart | 10 | 0.1% [0.0–0.3] | 0 | 1.8% [1.3–2.5] | 0 | 0.4% [0.2–0.8] | 16 |
+| apalis | postgres | - | broker-restart (supervised) | 10 | 0 | 0 | 4.6% [3.8–5.6] | 0 | 1.1% [0.7–1.6] | 16 |
+| apalis | postgres | - | kill | 10 | 0 | 0 | 0.9% [0.6–1.4] | 0 | 0.9% [0.6–1.5] | 0 |
+| apalis | postgres | - | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| apalis | postgres | - | pause | 10 | 0 | 0 | 4.0% [3.3–5.0] | 1.6% [1.2–2.3] | 0 | 0 |
+| apalis | redis | - | broker-restart | 10 | 0.8% [0.5–1.3] | 0 | 0 | 0 | 0 | 24 |
+| apalis | redis | - | broker-restart (supervised) | 10 | 0 | 0 | 3.3% [2.6–4.2] | 0 | 0.8% [0.5–1.3] | 57 |
+| apalis | redis | - | kill | 10 | 0 | 0 | 2.1% [1.6–2.8] | 0 | 1.6% [1.1–2.2] | 0 |
+| apalis | redis | - | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| apalis | redis | - | pause | 10 | 0 | 0 | 3.1% [2.4–4.0] | 1.4% [1.0–2.0] | 0.7% [0.4–1.2] | 10 |
+| asyncq | postgres | - | broker-restart | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | postgres | - | kill | 10 | 0 | 0 | 0 | 0 | 1.5% [1.1–2.1] | 0 |
+| asyncq | postgres | - | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | postgres | - | pause | 10 | 0 | 0 | 1.4% [1.0–2.0] | 1.4% [1.0–2.0] | 0 | 0 |
+| asyncq | redis | - | broker-restart | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | kill | 10 | 0 | 0 | 0.1% [0.1–0.4] | 0 | 1.2% [0.8–1.8] | 0 |
+| asyncq | redis | - | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | pause | 10 | 0 | 0 | 1.3% [0.9–1.9] | 1.3% [0.9–1.9] | 0 | 0 |
+| celery | redis | default | broker-restart | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | kill | 10 | 1.5% [1.1–2.1] | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | pause | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | broker-restart | 30 | 0.0% [0.0–0.1] | 0 | 0.1% [0.1–0.3] | 0 | 0 | 0 |
+| celery | redis | reliable | kill | 10 | 0 | 0 | 0 | 0 | 2.0% [1.5–2.7] | 0 |
+| celery | redis | reliable | none | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | pause | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Reading the table**
+- asyncq 0.2.0: 0 lost and 0 concurrent in every cell. Residuals are at-least-once redelivery and pause-induced
+  lease overlap. Its 3 duplicate completions under `kill` (redis) were all jobs whose worker was killed 170–210 ms
+  after the job finished but before the ack — expected under at-least-once.
+- apalis-redis: worker exits on broker restart in every seed (#127). `lost` there = jobs left in Redis with no
+  live worker at run end, not deleted data. Under `pause`, workers exit with "Heartbeat failed: worker not
+  registered" — a paused worker declared dead stops on resume; this looks like intended fencing, not a bug.
+- apalis-postgres: 16 worker exits under broker restart (`Connection reset by peer`). **Not reproduced** by a
+  single-worker standalone repro (default config, one restart: worker survived, 60/60 done). Conditions not yet
+  isolated — not reported.
+- Celery default: 1.5% of jobs lost under kill — Celery's documented default (ack on start).
+- Celery reliable: 0 lost under kill; under broker restart 1 job in 6,000 (1 of 30 runs) was never delivered.
+  Cause unknown (that run predates the end-of-run broker dump). Open, not a claim.
+
+**Retracted 2026-11-26**
+- "Celery reliable mode: 12–22% duplicates on broker restart" (v0.1) → caused by my 2 s visibility_timeout, which is
+  shorter than Celery's docs advise; with 10 s it is 0.1%.
+
+## Data
+`data/results-v0.2-2026-11-26.tar.gz`: raw per-run events, verdicts and broker dumps for the v0.2 matrix.
+Regenerate the table: `mkdir r && tar -xzf data/results-v0.2-2026-11-26.tar.gz -C r && python3 report.py r`.

@@ -44,6 +44,6 @@ if __name__ == "__main__":
         os.environ["CHAOS_WORKER_ID"] = sys.argv[2]
         app.worker_main(["worker", "--loglevel=WARNING", "--pool=prefork",
                          f"--concurrency={os.environ.get('CHAOS_CONCURRENCY', '4')}",
-                         "-n", f"{sys.argv[2]}@%h", "--without-gossip", "--without-mingle"])
+                         "-n", f"{sys.argv[2]}@chaos", "--without-gossip", "--without-mingle"])
     else:
         sys.exit("usage: adapter enqueue <start> <end> <work_ms> | adapter work <worker_id>")

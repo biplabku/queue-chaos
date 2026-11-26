@@ -159,6 +159,25 @@ class Run:
         self.end_ms = now_ms()
 
 
+def dump_broker(backend, cname):
+    """Key/table sizes at the end of the run, so leftover jobs can be located."""
+    out = []
+    if backend == "redis":
+        keys = sh("docker", "exec", cname, "redis-cli", "--scan", check=False).stdout.split()
+        for k in sorted(keys):
+            if ":meta:" in k:
+                continue
+            t = sh("docker", "exec", cname, "redis-cli", "type", k, check=False).stdout.strip()
+            cmd = {"list": "llen", "zset": "zcard", "set": "scard", "hash": "hlen"}.get(t)
+            n = sh("docker", "exec", cname, "redis-cli", cmd, k, check=False).stdout.strip() if cmd else "-"
+            out.append(f"{k}\t{t}\t{n}")
+    elif backend == "postgres":
+        q = ("SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname")
+        res = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c", q, check=False)
+        out = res.stdout.strip().splitlines()
+    return out
+
+
 def analyze(events, jobs, end_ms, stuck_ms):
     # a worker that was killed OR exited on its own stops executing at that moment
     killed = {e[2]: e[3] for e in events if e[0] in ("KILL", "EXIT")}
@@ -225,12 +244,15 @@ def main():
     try:
         r.go(cname)
     finally:
+        broker_state = dump_broker(a.backend, cname)
         sh("docker", "rm", "-f", cname, check=False)
     res = analyze(r.events, a.jobs, r.end_ms, a.stuck_ms)
     os.makedirs(a.out, exist_ok=True)
     tag = f"{a.backend}-{a.fault}-seed{a.seed}-{int(time.time())}"
     with open(f"{a.out}/{tag}.events.tsv", "w") as f:
         f.writelines("\t".join(map(str, e)) + "\n" for e in sorted(r.events, key=lambda e: e[3]))
+    with open(f"{a.out}/{tag}.broker.txt", "w") as f:
+        f.write("\n".join(broker_state) + "\n")
     with open(f"{a.out}/{tag}.json", "w") as f:
         json.dump(dict(checker_version=CHECKER_VERSION, mode=os.environ.get("CHAOS_MODE", ""),
                        config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
