@@ -89,9 +89,11 @@ Rates are over all jobs in the cell with 95% Wilson intervals (descriptive; jobs
 - apalis-redis: worker exits on broker restart in every seed (#127). `lost` there = jobs left in Redis with no
   live worker at run end, not deleted data. Under `pause`, workers exit with "Heartbeat failed: worker not
   registered" — a paused worker declared dead stops on resume; this looks like intended fencing, not a bug.
-- apalis-postgres: 16 worker exits under broker restart (`Connection reset by peer`). **Not reproduced** by a
-  single-worker standalone repro (default config, one restart: worker survived, 60/60 done). Conditions not yet
-  isolated — not reported.
+- apalis-postgres: worker exits under broker restart (`Connection reset by peer`) in 7/10 runs, plain and supervised.
+  Intermittent: it happens when a fetch or heartbeat query is in flight as the connection drops (single worker:
+  6/6 at restart +3 s/+6 s after start, 0/6 at +2 s/+4 s). Repro: `repros/apalis-postgres-restart/`.
+  Root cause shared with #127: apalis-core 1.2.0 `backend/persistence/mod.rs` moves the worker to `State::Dead`
+  on any `fetch_next` error (l. 348–351) or heartbeat error (ProcessEvents, l. 251–254 / 278).
 - Celery default: 1.5% of jobs lost under kill — Celery's documented default (ack on start).
 - Celery reliable: 0 lost under kill; under broker restart 1 job in 6,000 (1 of 30 runs) was never delivered.
   Cause unknown (that run predates the end-of-run broker dump). Open, not a claim.
