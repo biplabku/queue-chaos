@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "allocator-api2"
-version = "0.2.21"
+version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "android_system_properties"
@@ -39,8 +39,8 @@ dependencies = [
 
 [[package]]
 name = "asyncq"
-version = "0.2.0"
-source = "git+https://github.com/biplabku/asyncq?tag=v0.2.0#697bd4f689bc9462729d0c30e0b2313ec6738c4a"
+version = "0.2.1"
+source = "git+https://github.com/biplabku/asyncq?tag=v0.2.1#92d15dfb7a6ce00db5b5d6fe21249646c29a05a6"
 dependencies = [
  "async-trait",
  "asyncq-derive",
@@ -57,8 +57,8 @@ dependencies = [
 
 [[package]]
 name = "asyncq-derive"
-version = "0.2.0"
-source = "git+https://github.com/biplabku/asyncq?tag=v0.2.0#697bd4f689bc9462729d0c30e0b2313ec6738c4a"
+version = "0.2.1"
+source = "git+https://github.com/biplabku/asyncq?tag=v0.2.1#92d15dfb7a6ce00db5b5d6fe21249646c29a05a6"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -68,8 +68,8 @@ dependencies = [
 
 [[package]]
 name = "asyncq-postgres"
-version = "0.2.0"
-source = "git+https://github.com/biplabku/asyncq?tag=v0.2.0#697bd4f689bc9462729d0c30e0b2313ec6738c4a"
+version = "0.2.1"
+source = "git+https://github.com/biplabku/asyncq?tag=v0.2.1#92d15dfb7a6ce00db5b5d6fe21249646c29a05a6"
 dependencies = [
  "async-trait",
  "asyncq",
@@ -85,8 +85,8 @@ dependencies = [
 
 [[package]]
 name = "asyncq-redis"
-version = "0.2.0"
-source = "git+https://github.com/biplabku/asyncq?tag=v0.2.0#697bd4f689bc9462729d0c30e0b2313ec6738c4a"
+version = "0.2.1"
+source = "git+https://github.com/biplabku/asyncq?tag=v0.2.1#92d15dfb7a6ce00db5b5d6fe21249646c29a05a6"
 dependencies = [
  "async-trait",
  "asyncq",
