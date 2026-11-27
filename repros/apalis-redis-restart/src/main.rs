@@ -2,6 +2,7 @@
 //!   cargo run -- plain     # README setup: WorkerBuilder::...run()
 //!   cargo run -- monitor   # Monitor with should_restart(|_, _| true)
 //!   cargo run -- monitor-unique  # same, but a new worker name per restart
+//!   cargo run -- monitor-beforestart  # same-name restarts, backend.before_start() waits until Redis answers PING
 //! Env: REDIS_URL (default redis://127.0.0.1:6393)
 use std::time::Duration;
 
@@ -32,11 +33,29 @@ async fn main() {
 
     if mode.starts_with("monitor") {
         let unique = mode == "monitor-unique";
+        let wait_in_before_start = mode == "monitor-beforestart";
         let res = Monitor::new()
             .register(move |restarts| {
                 let name = if unique { format!("repro-worker-{restarts}") } else { "repro-worker".into() };
+                let backend = RedisStorage::new(conn.clone());
+                // Suggested on #127: wait for the connection in before_start (runs on every restart).
+                let backend = backend.before_start(move |b| {
+                    let mut c = b.get_connection().clone();
+                    async move {
+                        if !wait_in_before_start {
+                            return Ok(());
+                        }
+                        let mut tries = 0u32;
+                        while redis::cmd("PING").query_async::<String>(&mut c).await.is_err() {
+                            tries += 1;
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                        eprintln!("before_start: redis reachable after {tries} failed pings");
+                        Ok(())
+                    }
+                });
                 WorkerBuilder::new(name)
-                    .backend(RedisStorage::new(conn.clone()))
+                    .backend(backend)
                     .concurrency(2)
                     .build(handle)
             })

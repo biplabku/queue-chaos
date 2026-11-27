@@ -9,5 +9,6 @@ publish = false
 [dependencies]
 apalis = "=1.2.0"
 apalis-redis = "=1.2.0"
+redis = { version = "=1.8.3", default-features = false, features = ["aio", "tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
