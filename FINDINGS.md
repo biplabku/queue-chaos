@@ -120,13 +120,73 @@ v0.2 table therefore used **unequal fault exposure**. v0.3 fixes this:
 
 **asyncq bug #5 (found with v0.3), fixed in 0.2.1:** every Redis state transition (claim, reap, ack/nack,
 delayed promotion) ran as several commands; a worker killed in between stranded the job in no structure.
-Stress test (kill every 0.2 s, 100 jobs/s, 2 × 120 s per version):
+Stress test (kill every 0.2 s, 100 jobs/s, 2 × 120 s per version), both versions installed from crates.io.
+Regenerate: `experiments/asyncq-redis-atomicity/run.sh`; raw data `data/asyncq-redis-atomicity-2026-11-26.tar.gz`.
 
-| version | jobs | kills | lost | orphaned job hashes at end |
-|---|---|---|---|---|
-| asyncq 0.2.0 | 24,000 | 1,200 | **23** | 186, 214 |
-| claim-only fix | 24,000 | 1,200 | 12 | 43, 40 |
-| asyncq 0.2.1 (all transitions atomic) | 23,900 | 1,200 | **0** | 0, 0 |
+| version | jobs | kills | lost | concurrent | orphaned job hashes at end |
+|---|---|---|---|---|---|
+| asyncq 0.2.0 | 24,000 | 1,200 | **22** | 0 | 198, 220 |
+| asyncq 0.2.1 (all transitions atomic) | 24,000 | 1,200 | **0** | 0 | 0, 0 |
+
+(An earlier, unarchived run gave 23 lost for 0.2.0; an intermediate local build with only `claim` made atomic still
+lost 12 — its raw data was not kept, so it is not in the table.)
 
 **BullMQ 6.7.10 adapter added** (Redis; `maxStalledCount` left at default 1). Smoke runs only so far; results come
 from the v0.3 matrix.
+
+## 2026-11-26 — v0.3 matrix (284 runs), verdicts from checker v0.4
+Workload: 20 jobs/s for 30 s (600 jobs/run), exactly 3 faults per run, 3 workers × 4, 10 s failure budget, 15 s pause.
+Raw runs: `data/results-v0.3-2026-11-26.tar.gz`. Verdicts: `python3 reanalyze.py <runs> <out> && CHECKER_VERSION=0.4 python3 report.py <out>`.
+Checker v0.4 = v0.3 plus one rule: an overlap or duplicate is a lease case (not a bug) when a worker froze past the
+lease shortly *before* starting the job (it ran a stale claim). Re-applying v0.3 offline reproduced all 284 stored
+verdicts exactly, so the re-analysis is faithful. Trade-off: the rule is more conservative — the control's `pause`
+cell drops from 0.8% to 0.2% concurrent.
+
+| queue | backend | mode | fault | runs | faults/run | jobs | lost | concurrent | dup_complete | dup_unexplained | lease_overlap | redelivered | worker_exits |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| apalis | postgres | - | broker-restart | 10 | 3.0 | 4180 | 28.0% [26.7–29.4] | 0 | 0.0% [0.0–0.2] | 0 | 0 | 0.0% [0.0–0.2] | 13 |
+| apalis | postgres | - | broker-restart (supervised) | 10 | 3.0 | 4040 | 0 | 0 | 1.0% [0.8–1.4] | 0 | 0 | 0.3% [0.2–0.6] | 6 |
+| apalis | postgres | - | kill | 10 | 3.0 | 6000 | 0 | 0 | 0.5% [0.3–0.7] | 0 | 0 | 0.9% [0.7–1.2] | 0 |
+| apalis | postgres | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| apalis | postgres | - | pause | 10 | 3.0 | 6000 | 0 | 0 | 3.9% [3.5–4.5] | 0 | 1.5% [1.2–1.8] | 0 | 0 |
+| apalis | redis | - | broker-restart | 10 | 3.0 | 6000 | 95.4% [94.9–95.9] | 0 | 0 | 0 | 0 | 0 | 30 |
+| apalis | redis | - | broker-restart (supervised) | 10 | 3.0 | 6000 | 0 | 0 | 3.6% [3.1–4.1] | 0 | 0 | 1.2% [1.0–1.5] | 90 |
+| apalis | redis | - | kill | 10 | 3.0 | 6000 | 0 | 0 | 0.3% [0.2–0.4] | 0 | 0 | 1.0% [0.8–1.3] | 0 |
+| apalis | redis | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| apalis | redis | - | pause | 10 | 3.0 | 6000 | 0 | 0 | 1.8% [1.5–2.2] | 0 | 0.7% [0.5–0.9] | 0.5% [0.4–0.8] | 20 |
+| asyncq | postgres | - | broker-restart | 10 | 3.0 | 3460 | 0 | 0 | 1.4% [1.0–1.8] | 0 | 0 | 0 | 0 |
+| asyncq | postgres | - | kill | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0.8% [0.6–1.0] | 0 |
+| asyncq | postgres | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | postgres | - | pause | 10 | 3.0 | 6000 | 0 | 0 | 1.4% [1.1–1.7] | 0 | 1.2% [1.0–1.5] | 0 | 0 |
+| asyncq | redis | - | broker-restart | 10 | 3.0 | 6000 | 0 | 0 | 0.3% [0.2–0.5] | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | kill | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0.8% [0.6–1.1] | 0 |
+| asyncq | redis | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | pause | 10 | 3.0 | 6000 | 0 | 0 | 1.4% [1.1–1.7] | 0 | 1.2% [0.9–1.5] | 0 | 0 |
+| asyncq-0.1.9 | redis | - | broker-restart | 10 | 3.0 | 6000 | 0 | 0.6% [0.4–0.8] | 0.6% [0.4–0.8] | 0.6% [0.4–0.8] | 0 | 0 | 0 |
+| asyncq-0.1.9 | redis | - | kill | 10 | 3.0 | 6000 | 0 | 1.1% [0.9–1.4] | 1.1% [0.9–1.4] | 1.1% [0.9–1.4] | 0 | 0.8% [0.6–1.0] | 0 |
+| asyncq-0.1.9 | redis | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| asyncq-0.1.9 | redis | - | pause | 10 | 3.0 | 6000 | 0 | 0.2% [0.1–0.4] | 1.7% [1.4–2.0] | 0.2% [0.1–0.4] | 1.3% [1.0–1.6] | 0 | 0 |
+| bullmq | redis | - | broker-restart | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| bullmq | redis | - | kill | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 1.0% [0.8–1.3] | 0 |
+| bullmq | redis | - | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| bullmq | redis | - | pause | 10 | 3.0 | 6000 | 0 | 0 | 0.9% [0.7–1.2] | 0 | 0.3% [0.2–0.5] | 0 | 0 |
+| celery | redis | default | broker-restart | 10 | 3.0 | 6000 | 0.4% [0.3–0.6] | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | kill | 10 | 3.0 | 6000 | 1.2% [1.0–1.5] | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | pause | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | broker-restart | 10 | 3.0 | 6000 | 0 | 0 | 1.5% [1.3–1.9] | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | kill | 10 | 3.0 | 6000 | 0.6% [0.4–0.8] | 0 | 0 | 0 | 0 | 0.4% [0.3–0.6] | 0 |
+| celery | redis | reliable | none | 3 | 0.0 | 1800 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | pause | 10 | 3.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+**Reading it**
+- Only the known-buggy control (asyncq 0.1.9) has `concurrent` / `dup_unexplained` > 0, under all three faults.
+- apalis broker-restart `lost` (Redis 95%, Postgres 28%) = workers exited (#127) and nothing ran the rest; with a
+  supervisor 0 lost.
+- Celery default: lost under kill (documented ack-on-start default).
+- Celery reliable (`acks_late` + `reject_on_worker_lost`): the 0.6% "lost" under kill is **delayed redelivery, not
+  loss**. With one kill and a 180 s drain, every killed in-flight task was redelivered, but ~90–100 s after the kill
+  (`visibility_timeout` = 10 s). Cause: kombu 5.6.2 schedules `maybe_restore_messages` every 10 s and
+  `restore_visible` scans only every 10th call, so unacked messages are swept about every 100 s whatever the
+  timeout. Related open items: kombu PR #2755 (docs on restore sweeps), celery #4976. Data:
+  `data/celery-restore-delay-2026-11-26.tar.gz`. The matrix's 60 s drain was shorter than the sweep period.

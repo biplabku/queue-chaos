@@ -29,7 +29,7 @@ BACKENDS = {
                      env={"POSTGRES_PASSWORD": "chaos", "POSTGRES_DB": "chaos"},
                      url="postgres://postgres:chaos@127.0.0.1:5440/chaos"),
 }
-CHECKER_VERSION = "0.3"  # bump whenever classification logic changes; report.py never pools versions
+CHECKER_VERSION = "0.4"  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
 
 
@@ -237,8 +237,12 @@ def analyze(events, jobs, end_ms, stuck_ms):
         elif kind == "RESUME" and pauses[wid]: pauses[wid][-1][1] = ts
 
     def paused_past_lease(x, other_start):
-        # x's worker froze (longer than the lease) after x started and before the other began
-        return any(p0 >= x[1] and p0 <= other_start and p1 - p0 > stuck_ms for p0, p1 in pauses[x[0]])
+        # x's worker froze for longer than the lease either
+        #  - after x started and before the other execution began (lease expired mid-run), or
+        #  - shortly before x started (it claimed the job, froze, then ran a stale claim)
+        return any(p1 - p0 > stuck_ms and
+                   ((x[1] <= p0 <= other_start) or (x[1] - stuck_ms <= p1 <= x[1]))
+                   for p0, p1 in pauses[x[0]])
     execs = defaultdict(list)    # job -> [[wid, start, end]]
     for kind, job, wid, ts in sorted(events, key=lambda e: e[3]):
         if kind == "START":
@@ -263,7 +267,11 @@ def analyze(events, jobs, end_ms, stuck_ms):
         lo, hi = first[1], second[1]
         if any(lo <= t <= hi for t in worker_faults[first[0]]) or any(lo <= t <= hi for t in broker):
             return True
-        return any(p0 <= hi and p1 >= lo - stuck_ms for p0, p1 in pauses[second[0]])
+        if any(p0 <= hi and p1 >= lo - stuck_ms for p0, p1 in pauses[second[0]]):
+            return True
+        # either execution ran a stale claim: its worker froze past the lease just before it started
+        return any(p1 - p0 > stuck_ms and x[1] - stuck_ms <= p1 <= x[1]
+                   for x in (first, second) for p0, p1 in pauses[x[0]])
     for j in range(jobs):
         xs = execs.get(j, [])
         ends = sum(1 for x in xs if x[2] is not None)
@@ -329,7 +337,7 @@ def main():
         f.write("\n".join(broker_state) + "\n")
     with open(f"{a.out}/{tag}.json", "w") as f:
         json.dump(dict(checker_version=CHECKER_VERSION, mode=os.environ.get("CHAOS_MODE", ""),
-                       faults_injected=r.faults_injected, jobs_enqueued=r.enqueued,
+                       faults_injected=r.faults_injected, jobs_enqueued=r.enqueued, end_ms=r.end_ms,
                        config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
     print(f"{tag}: jobs={r.enqueued} faults={r.faults_injected} completed_once={res['completed_once']} lost={len(res['lost'])} "
           f"dup_complete={len(res['dup_complete'])} dup_unexplained={len(res['dup_unexplained'])} concurrent={len(res['concurrent'])} "

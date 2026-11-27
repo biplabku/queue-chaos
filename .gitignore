@@ -9,3 +9,4 @@ out.txt
 err.txt
 node_modules/
 adapters/_local/
+experiments/*/build-*/
