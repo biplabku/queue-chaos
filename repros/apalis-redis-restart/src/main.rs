@@ -3,6 +3,7 @@
 //!   cargo run -- monitor   # Monitor with should_restart(|_, _| true)
 //!   cargo run -- monitor-unique  # same, but a new worker name per restart
 //!   cargo run -- monitor-beforestart  # same-name restarts, backend.before_start() waits until Redis answers PING
+//!   cargo run -- monitor-newconn  # same-name restarts, before_start() blocks until a NEW connection is acquired
 //! Env: REDIS_URL (default redis://127.0.0.1:6393)
 use std::time::Duration;
 
@@ -34,14 +35,33 @@ async fn main() {
     if mode.starts_with("monitor") {
         let unique = mode == "monitor-unique";
         let wait_in_before_start = mode == "monitor-beforestart";
+        let new_conn_in_before_start = mode == "monitor-newconn";
+        let url2 = url.clone();
         let res = Monitor::new()
             .register(move |restarts| {
                 let name = if unique { format!("repro-worker-{restarts}") } else { "repro-worker".into() };
                 let backend = RedisStorage::new(conn.clone());
                 // Suggested on #127: wait for the connection in before_start (runs on every restart).
+                let url3 = url2.clone();
                 let backend = backend.before_start(move |b| {
                     let mut c = b.get_connection().clone();
+                    let url = url3.clone();
                     async move {
+                        if new_conn_in_before_start {
+                            // Block until a brand-new connection is acquired and answers PING.
+                            let mut tries = 0u32;
+                            loop {
+                                if let Ok(mut fresh) = apalis_redis::connect(url.as_str()).await {
+                                    if redis::cmd("PING").query_async::<String>(&mut fresh).await.is_ok() {
+                                        break;
+                                    }
+                                }
+                                tries += 1;
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                            }
+                            eprintln!("before_start: new connection acquired after {tries} failed attempts");
+                            return Ok(());
+                        }
                         if !wait_in_before_start {
                             return Ok(());
                         }
