@@ -1,0 +1,15 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the Oban adapter like any other binary (build once: MIX_ENV=prod mix compile).
+# Runs the compiled code with plain `elixir` (mix run would serialise workers on the build-dir lock).
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PA=""; for d in "$DIR"/_build/prod/lib/*/ebin; do PA="$PA -pa $d"; done
+exec elixir $PA -e '
+  [role | _] = System.argv()
+  Logger.configure(level: :warning)
+  if role == "work" do
+    System.put_env("CHAOS_WORKER_ID", Enum.at(System.argv(), 1))
+    :persistent_term.put(:chaos_out, :erlang.open_port({:fd, 0, 1}, [:out, :binary]))
+  end
+  Application.put_env(:oban_chaos, :role, role)
+  {:ok, _} = Application.ensure_all_started(:oban_chaos)
+  ObanChaos.main(System.argv())' -- "$@"

@@ -11,3 +11,8 @@ node_modules/
 adapters/_local/
 experiments/*/build-*/
 .chaos-workers.pids
+vendor/
+adapters/hibiken-asynq/asynq-adapter
+adapters/river/river-adapter
+_build/
+deps/

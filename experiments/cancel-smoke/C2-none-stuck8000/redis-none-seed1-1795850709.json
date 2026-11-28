@@ -1,0 +1,41 @@
+{
+ "checker_version": "0.5",
+ "mode": "",
+ "faults_injected": 0,
+ "jobs_enqueued": 100,
+ "end_ms": 1795850709103,
+ "config": {
+  "adapter": "adapters/apalis/target/release/chaos-adapter-apalis",
+  "backend": "redis",
+  "fault": "none",
+  "jobs": 200,
+  "work_ms": 2000,
+  "long_every": 0,
+  "long_ms": 6000,
+  "workers": 3,
+  "concurrency": 4,
+  "stuck_ms": 8000,
+  "fault_every": 3.0,
+  "pause_s": 5.0,
+  "partition_s": 5.0,
+  "grace_s": 1.0,
+  "fault_window": 20.0,
+  "drain": 40.0,
+  "rate": 5.0,
+  "faults": 4,
+  "seed": 1,
+  "supervise": false,
+  "out": "experiments/cancel-smoke/C2-none-stuck8000"
+ },
+ "result": {
+  "jobs": 100,
+  "completed_once": 100,
+  "lost": [],
+  "dup_complete": [],
+  "dup_unexplained": [],
+  "concurrent": [],
+  "lease_overlap": [],
+  "redelivered": []
+ },
+ "worker_exits": []
+}

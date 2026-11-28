@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the Asynq adapter like any other binary (build: go build -o asynq-adapter .).
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$DIR/asynq-adapter" "$@"

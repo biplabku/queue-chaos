@@ -1,0 +1,91 @@
+{
+ "checker_version": "0.5",
+ "mode": "",
+ "faults_injected": 3,
+ "jobs_enqueued": 100,
+ "end_ms": 1795850515700,
+ "config": {
+  "adapter": "adapters/apalis/target/release/chaos-adapter-apalis",
+  "backend": "redis",
+  "fault": "term",
+  "jobs": 200,
+  "work_ms": 2000,
+  "long_every": 0,
+  "long_ms": 6000,
+  "workers": 3,
+  "concurrency": 4,
+  "stuck_ms": 2000,
+  "fault_every": 3.0,
+  "pause_s": 5.0,
+  "partition_s": 5.0,
+  "grace_s": 0.5,
+  "fault_window": 20.0,
+  "drain": 40.0,
+  "rate": 5.0,
+  "faults": 4,
+  "seed": 1,
+  "supervise": false,
+  "out": "experiments/cancel-smoke/A-grace0.5"
+ },
+ "result": {
+  "jobs": 100,
+  "completed_once": 88,
+  "lost": [],
+  "dup_complete": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   9,
+   10,
+   11,
+   12
+  ],
+  "dup_unexplained": [
+   0,
+   1,
+   4,
+   5,
+   6,
+   7,
+   9
+  ],
+  "concurrent": [
+   5,
+   6,
+   7,
+   9
+  ],
+  "lease_overlap": [],
+  "redelivered": [
+   0,
+   1,
+   2,
+   4,
+   8,
+   12,
+   13,
+   14,
+   23,
+   24
+  ]
+ },
+ "worker_exits": [
+  [
+   "w2.1",
+   1,
+   1795850463911,
+   "worker exited with error: ExitError(MonitoredErrors:\n - Worker `w2.1`: Failed to poll backend: PollNextError: ResponseError: user_script:12: Heartbeat failed: worker not registered script: 5c1d697dfa0d68de2954ceefa235f87162ecc839, on @user_script:12.\n)"
+  ],
+  [
+   "w0.1",
+   1,
+   1795850466915,
+   "worker exited with error: ExitError(MonitoredErrors:\n - Worker `w0.1`: Failed to poll backend: PollNextError: ResponseError: user_script:12: Heartbeat failed: worker not registered script: 5c1d697dfa0d68de2954ceefa235f87162ecc839, on @user_script:12.\n)"
+  ]
+ ]
+}

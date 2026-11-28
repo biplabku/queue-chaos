@@ -1,0 +1,6 @@
+{
+  "name": "queue-chaos-pg-boss",
+  "private": true,
+  "type": "module",
+  "dependencies": { "pg-boss": "12.40.0" }
+}

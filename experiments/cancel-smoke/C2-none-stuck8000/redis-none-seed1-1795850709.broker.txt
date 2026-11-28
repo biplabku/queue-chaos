@@ -1,0 +1,11 @@
+core:apalis:queues:list	zset	1
+default:data	hash	100
+default:done	zset	100
+default:workers	zset	3
+default:workers:metadata:w0.1	hash	2
+default:workers:metadata:w1.1	hash	2
+default:workers:metadata:w2.1	hash	2
+cmdstat_hsetnx:calls=100,usec=557,usec_per_call=5.57,rejected_calls=0,failed_calls=0
+cmdstat_evalsha:calls=293,usec=11572,usec_per_call=39.49,rejected_calls=0,failed_calls=14
+cmdstat_zadd:calls=248,usec=787,usec_per_call=3.17,rejected_calls=0,failed_calls=0
+cmdstat_hset:calls=200,usec=239,usec_per_call=1.20,rejected_calls=0,failed_calls=0

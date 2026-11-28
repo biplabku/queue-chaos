@@ -2,7 +2,7 @@
 """queue-chaos: fault-injection checker for background job queues.
 
 Runs worker processes of a queue adapter, injects faults (worker crash, worker
-pause, broker restart), and checks every job's execution history:
+pause, graceful shutdown/cancellation, broker restart), and checks every job's execution history:
 
   lost              job never completed
   dup_complete      job completed more than once
@@ -136,7 +136,8 @@ class Run:
         self.exits = []          # (wid, returncode, ms, stderr tail) for workers that exited on their own
         self.incarnation = defaultdict(int)
         self.env = dict(os.environ, CHAOS_BACKEND=a.backend, CHAOS_URL=url,
-                        CHAOS_STUCK_MS=str(a.stuck_ms), CHAOS_CONCURRENCY=str(a.concurrency))
+                        CHAOS_STUCK_MS=str(a.stuck_ms), CHAOS_CONCURRENCY=str(a.concurrency),
+                        CHAOS_GRACE_MS=str(int(a.grace_s * 1000)))
         # the producer bypasses the proxy, so partitions only cut off consumers
         self.penv = dict(self.env, CHAOS_URL=producer_url or url)
         self.partitioned = False
@@ -174,7 +175,7 @@ class Run:
     def read(self, p):
         for line in p.stdout:
             parts = line.split()
-            if len(parts) == 4 and parts[0] in ("START", "END"):
+            if len(parts) == 4 and parts[0] in ("START", "END", "CANCEL"):
                 self.log(parts[0], int(parts[1]), parts[2], int(parts[3]))
 
     def inject(self, cname):
@@ -185,6 +186,19 @@ class Run:
         if f == "kill":
             sig(p, signal.SIGKILL); p.wait()
             self.log("KILL", -1, wid, now_ms())
+            self.spawn(slot)
+        elif f == "term":
+            # graceful shutdown (deploy/scale-down): SIGTERM, the adapter runs the queue's own
+            # shutdown with a CHAOS_GRACE_MS budget; in-flight jobs still running when it expires
+            # are cancelled (their futures dropped / tasks aborted). Harness backstop: SIGKILL.
+            sig(p, signal.SIGTERM)
+            self.log("TERM", -1, wid, now_ms())
+            try:
+                p.wait(timeout=self.a.grace_s + 3.0)
+            except subprocess.TimeoutExpired:
+                sig(p, signal.SIGKILL); p.wait()
+                self.log("KILL", -1, wid, now_ms())
+            self.log("EXIT", -1, wid, now_ms())
             self.spawn(slot)
         elif f == "pause":
             # non-blocking: other faults and the producer keep going while this worker is frozen
@@ -414,7 +428,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
-    ap.add_argument("--fault", choices=["none", "kill", "pause", "broker-restart", "partition"], default="none")
+    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition"], default="none")
     ap.add_argument("--jobs", type=int, default=200)
     ap.add_argument("--work-ms", type=int, default=300)
     ap.add_argument("--long-every", type=int, default=0, help="every Nth job is long (0 = none)")
@@ -425,6 +439,8 @@ def main():
     ap.add_argument("--fault-every", type=float, default=3.0)
     ap.add_argument("--pause-s", type=float, default=5.0)
     ap.add_argument("--partition-s", type=float, default=5.0, help="duration of each network partition")
+    ap.add_argument("--grace-s", type=float, default=1.0,
+                    help="term fault: graceful-shutdown budget passed to the adapter (CHAOS_GRACE_MS)")
     ap.add_argument("--fault-window", type=float, default=20.0)
     ap.add_argument("--drain", type=float, default=40.0)
     ap.add_argument("--rate", type=float, default=0,

@@ -25,11 +25,35 @@ fn emit(kind: &str, id: u64) {
     let _ = out.flush();
 }
 
+/// Emits CANCEL if the job's future is dropped before END (shutdown/cancellation mid-job).
+struct CancelGuard(u64, bool);
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        if !self.1 {
+            emit("CANCEL", self.0);
+        }
+    }
+}
+
 async fn handle(job: ChaosJob) -> Result<(), BoxDynError> {
     emit("START", job.id);
+    let mut guard = CancelGuard(job.id, false);
     tokio::time::sleep(Duration::from_millis(job.work_ms)).await;
+    guard.1 = true;
     emit("END", job.id);
     Ok(())
+}
+
+/// SIGTERM -> apalis graceful shutdown (Monitor::run_with_signal + shutdown_timeout).
+async fn sigterm() -> std::io::Result<()> {
+    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?
+        .recv()
+        .await;
+    Ok(())
+}
+
+fn grace() -> Duration {
+    Duration::from_millis(env_u64("CHAOS_GRACE_MS", 1000))
 }
 
 fn env_u64(k: &str, d: u64) -> u64 {
@@ -71,15 +95,22 @@ async fn main() {
                     }
                 }
                 Some("work") => {
-                    let w = WorkerBuilder::new(args[2].clone())
-                        .backend(storage)
-                        .concurrency(concurrency)
-                        .build(handle);
-                    if let Err(e) = w.run().await {
+                    let name = args[2].clone();
+                    let res = Monitor::new()
+                        .shutdown_timeout(grace())
+                        .register(move |_| {
+                            WorkerBuilder::new(name.clone())
+                                .backend(storage.clone())
+                                .concurrency(concurrency)
+                                .build(handle)
+                        })
+                        .run_with_signal(sigterm())
+                        .await;
+                    if let Err(e) = res {
                         eprintln!("worker exited with error: {e:?}");
                         std::process::exit(1);
                     }
-                    eprintln!("worker run() returned Ok");
+                    eprintln!("monitor returned Ok");
                 }
                 _ => panic!("usage"),
             }
@@ -97,15 +128,22 @@ async fn main() {
                     }
                 }
                 Some("work") => {
-                    let w = WorkerBuilder::new(args[2].clone())
-                        .backend(storage)
-                        .concurrency(concurrency)
-                        .build(handle);
-                    if let Err(e) = w.run().await {
+                    let name = args[2].clone();
+                    let res = Monitor::new()
+                        .shutdown_timeout(grace())
+                        .register(move |_| {
+                            WorkerBuilder::new(name.clone())
+                                .backend(storage.clone())
+                                .concurrency(concurrency)
+                                .build(handle)
+                        })
+                        .run_with_signal(sigterm())
+                        .await;
+                    if let Err(e) = res {
                         eprintln!("worker exited with error: {e:?}");
                         std::process::exit(1);
                     }
-                    eprintln!("worker run() returned Ok");
+                    eprintln!("monitor returned Ok");
                 }
                 _ => panic!("usage"),
             }

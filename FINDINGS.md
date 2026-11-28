@@ -254,3 +254,80 @@ Data: `data/kombu-pr2831-partition-ab-2026-11-27.tar.gz`.
 Method notes (earlier attempts discarded): an install by abbreviated commit hash silently installed an older kombu
 without the PR (caught by checking for the PR's functions and by command stats); Celery 5.4.0's prefork pool fails on
 Python 3.12/macOS without `FORKED_BY_MULTIPROCESSING=1`. The harness now marks runs with zero completions INVALID.
+
+## 2026-11-28 — Sidekiq 8.1.7 (OSS) adapter: smoke results and a shutdown bug with short timeouts
+
+New adapter `adapters/sidekiq` (Ruby 4.0.10, sidekiq 8.1.7 = latest, default BasicFetch). Sidekiq OSS has no
+visibility timeout, so `--stuck-ms` does not apply. Smoke, seed 1, 600 jobs, 3 faults, 3 workers × 4:
+
+| fault | lost | verdict |
+|---|---|---|
+| none / pause / broker-restart | 0 | clean |
+| kill | 3 | expected: BasicFetch removes the job at `BRPOP`; Sidekiq documents in-flight loss on crash (reliable fetch is Pro) |
+| partition (5 s) | 24 (two blocks of 12 = every blocked `BRPOP`) | expected, same class as kombu #305: Redis pops into a black-holed reply |
+| term, `-t 1` | 1 in 4 of 7 runs | **bug, below** |
+| term, `-t 5` | 0 / 3 runs | clean |
+
+**Short-timeout shutdown loss.** With `-t 1` or `-t 2`, the job that hard shutdown "pushes back to Redis" is often
+lost (standalone `repros/sidekiq-term-loss/minimal.rb`, one process, TERM at a random point: `-t 1` 8/10,
+`-t 2` 6/10, `-t 3` 0/10). Traced cause: idle processors stay blocked in a 2 s `BRPOP` started before the TERM;
+`wait_for` starts hard shutdown ~0.5 s before the deadline; `bulk_requeue` pushes the job, Redis serves it to a
+blocked `BRPOP` of the same process, and `processor.kill` drops it (same millisecond in the trace). Jobs pushed
+between the kill and process exit are lost the same way. The default `-t 25` is not affected. No existing upstream
+issue found; draft report pending approval. Harness consequence: Sidekiq `term` runs use `--grace-s >= 5` for the
+matrix; the `-t <= 2` case is reported as this finding, not mixed into the headline numbers.
+
+Method notes: first smoke discarded (adapter loaded itself twice via `-r`; archived in
+`results-sidekiq-smoke/archive-doubleload/`); one trace set discarded (worker stderr shared across seeds:
+`results-sidekiq-trace-mixed/`).
+
+## 2026-11-28 — Asynq v0.26.0 adapter: smoke results (all clean)
+
+New adapter `adapters/hibiken-asynq` (Go 1.25, asynq v0.26.0 = latest). Only non-default setting: `RetryDelayFunc`
+= 1 s (default 15 s+) so runs drain. Asynq's 30 s lease is fixed, so `--stuck-ms` does not apply; drain 150 s.
+
+| run | lost | dup | notes |
+|---|---|---|---|
+| none (300 jobs) | 0 | 0 | |
+| kill / term (grace 5 s) / pause 15 s / broker-restart / partition 5 s (600 jobs each) | 0 | 0 | kill: 4 redelivered |
+| term, grace 1 s, 8 s jobs (200 jobs, 2 seeds) | 0 | 0 | 4 and 8 cancelled at the deadline, all redelivered |
+| pause 90 s (> 30 s lease + recoverer) | 0 | 8 | all 8 are `lease_overlap` (inherent to leases), none unexplained |
+
+Asynq requeues jobs cancelled at a 1 s shutdown deadline, the case where Sidekiq (above) loses them.
+
+Harness limitation found: with `--rate`, `--long-every` is ignored (the producer uses `--work-ms` for every job), so
+long-job tests must run without `--rate`. Two earlier Asynq runs with both flags were invalid for that purpose and are
+kept in `results-asynq-smoke/term-long-g1-s*`, `pause40/` for the record. Not changed in the harness, to keep
+earlier matrices comparable.
+
+## 2026-11-28 — River v0.51.2 adapter (Postgres): smoke results (clean, at-least-once as expected)
+
+New adapter `adapters/river` (Go 1.25, river v0.51.2 = latest, pgx v5). `--stuck-ms` → `JobTimeout` and
+`RescueStuckJobsAfter`; 1 s retry policy (only other non-default). SIGTERM → `Stop` within grace, then `StopAndCancel`.
+
+| run | lost | dup | notes |
+|---|---|---|---|
+| none (300) | 0 | 0 | |
+| kill (600) | 0 | 5 | every duplicate's first END was 89–94 ms before its worker's SIGKILL: completion not yet persisted, job rescued and re-run (at-least-once; none unexplained) |
+| term grace 5 s / broker-restart / partition 5 s (600 each) | 0 | 0 | |
+| pause 15 s > stuck 10 s (600) | 0 | 0 | 1 `lease_overlap` (inherent) |
+| term grace 1 s, 8 s jobs (200) | 0 | 0 | 4 cancelled at the deadline, all retried |
+
+## 2026-11-28 — Oban 2.24.2 adapter (OSS, Postgres): smoke results (clean)
+
+New adapter `adapters/oban` (Elixir 1.20.5 / OTP 29). `--stuck-ms` → `Oban.Plugins.Lifeline` `rescue_after`
+(interval 1 s); backoff 1 s; SIGTERM → `init:stop`, Oban drains within `shutdown_grace_period`.
+
+| run | lost | dup | notes |
+|---|---|---|---|
+| none (300) | 0 | 0 | |
+| kill (600) | 0 | 0 | 8 rescued by Lifeline |
+| term grace 5 s (600) | 0 | 0 | 0 redelivered; workers exit 40–256 ms after TERM (running jobs finish) |
+| pause 15 s > rescue_after 10 s (600) | 0 | 8 | all `lease_overlap` (inherent), none unexplained |
+| broker-restart / partition 5 s (600 each) | 0 | 0 | |
+| term grace 1 s, 8 s jobs (200) | 0 | 0 | 4 jobs killed at the deadline (OSS leaves them `executing`), all rescued |
+
+Adapter bugs found and fixed before these numbers (runs archived, not counted): `mix run` serialised workers on the
+build lock (`results-oban-smoke-mixlock/`); stdout port closed with the first job process (`-portbug/`); Oban started
+outside a supervision tree was killed ~50 ms after SIGTERM, ignoring the grace period, giving 4 false redeliveries
+(`-nosup/`). Lesson for every adapter: check TERM→EXIT time against the grace period before trusting `term` numbers.

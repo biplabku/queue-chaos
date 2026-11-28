@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the River adapter like any other binary (build: go build -o river-adapter .).
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "$DIR/river-adapter" "$@"
