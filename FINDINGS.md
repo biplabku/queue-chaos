@@ -235,3 +235,22 @@ Raw data: `data/results-partition-v0.5-2026-11-27.tar.gz`.
   from Redis (no queue entry, no `unacked` record). One per worker: each consumer's in-flight `BRPOP` removed a message
   whose reply was black-holed, and the second command that records it in `unacked` never ran. This reproduces
   **kombu #305** (fix in open PR #2831) under a network partition. Data: `data/celery-partition-loss-2026-11-27.tar.gz`.
+
+
+### kombu PR #2831 under network partitions (2026-11-27)
+Celery 5.7.0, Python 3.12, redis-py 6.4.0, reliable mode (`acks_late` + `reject_on_worker_lost`), prefork 3 × 4,
+two 5 s partitions per run (consumers only), 180 s drain, 3 seeds per arm. Code path confirmed with Redis
+`INFO commandstats`.
+
+| kombu | consumer commands | lost |
+|---|---|---|
+| main @ 7b36dbf | `BRPOP` (1,122 calls/run) | **9 / 1,800** (3 per run, one per worker, never started) |
+| PR #2831 @ 513dd663 | `BLPOP` wake list + Lua pop, no `BRPOP` | **0 / 1,800** |
+
+On main each consumer's in-flight `BRPOP` removes a message whose reply is black-holed, and the separate `unacked`
+write never happens (kombu #305). With the PR the pop and the `unacked` write are one script, and no message was lost.
+Data: `data/kombu-pr2831-partition-ab-2026-11-27.tar.gz`.
+
+Method notes (earlier attempts discarded): an install by abbreviated commit hash silently installed an older kombu
+without the PR (caught by checking for the PR's functions and by command stats); Celery 5.4.0's prefork pool fails on
+Python 3.12/macOS without `FORKED_BY_MULTIPROCESSING=1`. The harness now marks runs with zero completions INVALID.

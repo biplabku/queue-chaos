@@ -319,6 +319,11 @@ def dump_broker(backend, cname):
             cmd = {"list": "llen", "zset": "zcard", "set": "scard", "hash": "hlen"}.get(t)
             n = sh("docker", "exec", cname, "redis-cli", cmd, k, check=False).stdout.strip() if cmd else "-"
             out.append(f"{k}\t{t}\t{n}")
+        # which commands the server actually executed (e.g. to confirm a client code path)
+        stats = sh("docker", "exec", cname, "redis-cli", "INFO", "commandstats", check=False).stdout
+        out += [l.strip() for l in stats.splitlines()
+                if l.startswith(("cmdstat_brpop", "cmdstat_blpop", "cmdstat_evalsha", "cmdstat_eval:",
+                                 "cmdstat_lpop", "cmdstat_rpop", "cmdstat_zadd", "cmdstat_hset"))]
     elif backend == "postgres":
         q = ("SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname")
         res = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c", q, check=False)
@@ -455,6 +460,12 @@ def main():
         json.dump(dict(checker_version=CHECKER_VERSION, mode=os.environ.get("CHAOS_MODE", ""),
                        faults_injected=r.faults_injected, jobs_enqueued=r.enqueued, end_ms=r.end_ms,
                        config=vars(a), result=res, worker_exits=r.exits), f, indent=1)
+    # A run where nothing was enqueued or nothing completed (e.g. workers crashed at startup) proves
+    # nothing: report it as INVALID instead of letting "lost=0" look like a clean result.
+    invalid = r.enqueued == 0 or res["completed_once"] + len(res["dup_complete"]) == 0
+    if invalid:
+        print(f"{tag}: INVALID run (enqueued={r.enqueued}, completed=0, worker_exits={len(r.exits)}) — check worker stderr")
+        return 2
     print(f"{tag}: jobs={r.enqueued} faults={r.faults_injected} completed_once={res['completed_once']} lost={len(res['lost'])} "
           f"dup_complete={len(res['dup_complete'])} dup_unexplained={len(res['dup_unexplained'])} concurrent={len(res['concurrent'])} "
           f"lease_overlap={len(res['lease_overlap'])} "
