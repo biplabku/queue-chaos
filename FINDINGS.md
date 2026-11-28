@@ -190,3 +190,48 @@ cell drops from 0.8% to 0.2% concurrent.
   `restore_visible` scans only every 10th call, so unacked messages are swept about every 100 s whatever the
   timeout. Related open items: kombu PR #2755 (docs on restore sweeps), celery #4976. Data:
   `data/celery-restore-delay-2026-11-26.tar.gz`. The matrix's 60 s drain was shorter than the sweep period.
+
+## 2026-11-27 — Network-partition fault (checker v0.5) and a harness bug
+Partitions via Toxiproxy (`timeout` toxic, both directions: traffic black-holed, connections hang); producer talks to
+the broker directly so only consumers are cut off. Smoke runs: asyncq 0.2.1 lost 0 / concurrent 0 at 5 s and 15 s;
+the 0.1.9 control is flagged at 5 s (masked as lease overlap at 15 s — a known limit of the conservative rule).
+
+**Retracted (harness bug, not a queue bug):** the first partition matrix showed asyncq losing up to 32% of jobs after
+15 s partitions. Cause: when two 15 s partitions overlapped, a Toxiproxy conflict crashed `chaos.py` before it killed
+its workers; 30 orphaned worker processes kept running and consumed jobs from every later partition run on the same
+ports, completing them invisibly (the database showed 600/600 completed while the harness saw ~125). Fixed in the
+harness: overlapping partitions are deferred, a failed fault is logged instead of crashing the run, workers are killed
+in a `finally` block, and every run first kills leftover worker groups recorded in `.chaos-workers.pids` (tested with
+SIGINT and SIGKILL of the harness). Contaminated runs are archived, not used; the partition matrix is being re-run.
+
+### Clean partition matrix (checker v0.5, 160 runs, after the harness fix)
+Two partitions per run (5 s or 15 s; the lease is 10 s), 20 jobs/s for 30 s. apalis run with `--supervise`.
+Raw data: `data/results-partition-v0.5-2026-11-27.tar.gz`.
+
+| queue | backend | mode | fault | runs | faults/run | jobs | lost | concurrent | dup_complete | dup_unexplained | lease_overlap | redelivered | worker_exits |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| apalis | postgres | - | partition 15s (supervised) | 10 | 2.0 | 6000 | 0 | 0 | 2.2% [1.9–2.6] | 0 | 0 | 0 | 11 |
+| apalis | postgres | - | partition 5s (supervised) | 10 | 2.0 | 6000 | 0 | 0 | 0.7% [0.5–0.9] | 0 | 0 | 0 | 6 |
+| apalis | redis | - | partition 15s (supervised) | 10 | 2.0 | 6000 | 0 | 0 | 4.7% [4.2–5.3] | 0 | 0 | 0 | 60 |
+| apalis | redis | - | partition 5s (supervised) | 10 | 2.0 | 6000 | 0 | 0 | 5.7% [5.1–6.3] | 0 | 0 | 0 | 60 |
+| asyncq | postgres | - | partition 15s | 10 | 2.0 | 6000 | 0 | 0 | 1.1% [0.9–1.4] | 0 | 0.8% [0.6–1.0] | 0 | 0 |
+| asyncq | postgres | - | partition 5s | 10 | 2.0 | 6000 | 0 | 0 | 0.1% [0.1–0.3] | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | partition 15s | 10 | 2.0 | 6000 | 0 | 0 | 3.5% [3.1–4.0] | 0 | 0 | 0 | 0 |
+| asyncq | redis | - | partition 5s | 10 | 2.0 | 6000 | 0 | 0 | 1.9% [1.6–2.3] | 0 | 0 | 0 | 0 |
+| asyncq-0.1.9 | redis | - | partition 15s | 10 | 2.0 | 6000 | 0.1% [0.0–0.1] | 1.4% [1.1–1.7] | 3.1% [2.7–3.5] | 1.4% [1.1–1.7] | 1.6% [1.3–2.0] | 0 | 0 |
+| asyncq-0.1.9 | redis | - | partition 5s | 10 | 2.0 | 6000 | 0.1% [0.1–0.3] | 1.5% [1.2–1.8] | 2.1% [1.8–2.5] | 0 | 0 | 0 | 0 |
+| bullmq | redis | - | partition 15s | 10 | 2.0 | 6000 | 0 | 0 | 1.7% [1.4–2.0] | 0 | 0 | 0 | 0 |
+| bullmq | redis | - | partition 5s | 10 | 2.0 | 6000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| celery | redis | default | partition 15s | 10 | 2.0 | 6000 | 0.3% [0.2–0.5] | 0 | 0.5% [0.3–0.7] | 0 | 0 | 0 | 0 |
+| celery | redis | default | partition 5s | 10 | 2.0 | 6000 | 0.9% [0.7–1.1] | 0 | 0.4% [0.2–0.6] | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | partition 15s | 10 | 2.0 | 6000 | 0.2% [0.1–0.4] | 0 | 0.6% [0.5–0.9] | 0 | 0 | 0 | 0 |
+| celery | redis | reliable | partition 5s | 10 | 2.0 | 6000 | 0.5% [0.4–0.8] | 0 | 0.6% [0.4–0.8] | 0 | 0 | 0 | 0 |
+
+- asyncq 0.2.1: 0 lost, 0 concurrent on both backends at both lengths (the earlier "loss" was the orphan bug).
+- Control (asyncq 0.1.9) still flagged (~1.5% concurrent), so detection works under partitions.
+- apalis-redis workers exit even on 5 s partitions (60 exits/cell; same class as #127); the supervisor keeps 0 lost.
+- Celery loses 0.2–0.9% under partitions in both modes. With a 180 s drain (reliable mode, 5 s partitions, 3 seeds)
+  exactly **3 jobs per run** are still lost — 3 consecutive ids enqueued during a partition, never started, and absent
+  from Redis (no queue entry, no `unacked` record). One per worker: each consumer's in-flight `BRPOP` removed a message
+  whose reply was black-holed, and the second command that records it in `unacked` never ran. This reproduces
+  **kombu #305** (fix in open PR #2831) under a network partition. Data: `data/celery-partition-loss-2026-11-27.tar.gz`.

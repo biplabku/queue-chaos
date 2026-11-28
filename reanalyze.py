@@ -12,7 +12,7 @@ src, dst = sys.argv[1], sys.argv[2]
 os.makedirs(dst, exist_ok=True)
 n = 0
 for f in sorted(os.listdir(src)):
-    if not f.endswith(".json"):
+    if not f.endswith(".json") or " 2." in f:  # skip iCloud conflict copies
         continue
     r = json.load(open(os.path.join(src, f)))
     tag = f[:-5]

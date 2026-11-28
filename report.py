@@ -40,7 +40,8 @@ def main():
                 continue  # never pool runs from different checker versions
             cfg, res = r["config"], r["result"]
             mode = r.get("mode", "")
-            key = (queue_name(cfg), cfg["backend"], mode or "-", cfg["fault"],
+            fault = cfg["fault"] + (f" {cfg['partition_s']:g}s" if cfg["fault"] == "partition" else "")
+            key = (queue_name(cfg), cfg["backend"], mode or "-", fault,
                    "supervised" if cfg.get("supervise") else "")
             g = groups[key]
             g["runs"] += 1

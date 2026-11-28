@@ -29,25 +29,78 @@ BACKENDS = {
                      env={"POSTGRES_PASSWORD": "chaos", "POSTGRES_DB": "chaos"},
                      url="postgres://postgres:chaos@127.0.0.1:5440/chaos"),
 }
-CHECKER_VERSION = "0.4"  # bump whenever classification logic changes; report.py never pools versions
+CHECKER_VERSION = "0.5"  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
+
+# Network partitions go through Toxiproxy: workers -> proxy -> broker; the producer talks to the broker directly.
+TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.9.0"
+TOXI_API = "http://127.0.0.1:8475"
+PROXY_PORT = {"redis": 6395, "postgres": 5445}
+NET = "queue-chaos-net"
+# Process groups of every worker ever spawned. A crashed run must never leave workers behind:
+# orphans keep consuming jobs from later runs on the same ports and silently corrupt results.
+PIDFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".chaos-workers.pids")
+
+
+def kill_leftover_workers():
+    try:
+        pids = [int(x) for x in open(PIDFILE).read().split()]
+    except (OSError, ValueError):
+        pids = []
+    for pid in pids:
+        try:
+            os.killpg(pid, signal.SIGCONT); os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    open(PIDFILE, "w").close()
+    return len(pids)
+
+
+def toxi(method, path, body=None):
+    import urllib.request
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(TOXI_API + path, data=data, method=method,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        return resp.read()
 
 
 def sh(*cmd, check=True):
     return subprocess.run(cmd, check=check, capture_output=True, text=True)
 
 
-def start_backend(name):
+def start_backend(name, proxied=False):
+    """Start the broker. With proxied=True also start Toxiproxy in front of it; returns
+    (container, direct_url, worker_url)."""
     b = BACKENDS[name]
     cname = f"queue-chaos-{name}"
-    sh("docker", "rm", "-f", cname, check=False)
+    sh("docker", "rm", "-f", cname, "queue-chaos-toxiproxy", check=False)
     envs = sum([["-e", f"{k}={v}"] for k, v in b["env"].items()], [])
-    sh("docker", "run", "-d", "--name", cname, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
+    net = []
+    if proxied:
+        sh("docker", "network", "rm", NET, check=False)
+        sh("docker", "network", "create", NET)
+        net = ["--network", NET]
+    sh("docker", "run", "-d", "--name", cname, *net, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
     probe = (["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
     for _ in range(60):
         if sh("docker", "exec", cname, *probe, check=False).returncode == 0:
             time.sleep(1 if name == "redis" else 2)
-            return cname, b["url"]
+            if not proxied:
+                return cname, b["url"], b["url"]
+            pp = PROXY_PORT[name]
+            sh("docker", "run", "-d", "--name", "queue-chaos-toxiproxy", "--network", NET,
+               "-p", "8475:8474", "-p", f"{pp}:{pp}", TOXIPROXY_IMAGE)
+            for _ in range(40):
+                try:
+                    toxi("POST", "/proxies", {"name": "broker", "listen": f"0.0.0.0:{pp}",
+                                              "upstream": f"{cname}:{b['inner']}"})
+                    break
+                except Exception:
+                    time.sleep(0.5)
+            else:
+                sys.exit("toxiproxy did not become ready")
+            return cname, b["url"], b["url"].replace(f":{b['port']}", f":{pp}")
         time.sleep(0.5)
     sys.exit(f"{name} did not become ready")
 
@@ -70,19 +123,23 @@ class _Exited:
 
 
 class Run:
-    def __init__(self, a, url):
+    def __init__(self, a, url, producer_url=None):
         self.a, self.url = a, url
         self.events, self.lock = [], threading.Lock()
         self.broker_lock = threading.Lock()   # producer never enqueues during a broker restart
         self.enqueued = a.jobs
         self.producing = False
         self.faults_injected = 0
+        self.all_pids = []
         self.paused = set()
         self.procs = {}          # slot -> (wid, Popen)
         self.exits = []          # (wid, returncode, ms, stderr tail) for workers that exited on their own
         self.incarnation = defaultdict(int)
         self.env = dict(os.environ, CHAOS_BACKEND=a.backend, CHAOS_URL=url,
                         CHAOS_STUCK_MS=str(a.stuck_ms), CHAOS_CONCURRENCY=str(a.concurrency))
+        # the producer bypasses the proxy, so partitions only cut off consumers
+        self.penv = dict(self.env, CHAOS_URL=producer_url or url)
+        self.partitioned = False
 
     def log(self, *ev):
         with self.lock:
@@ -98,7 +155,21 @@ class Run:
         p = subprocess.Popen([self.a.adapter, "work", wid], stdout=subprocess.PIPE,
                              stderr=err, text=True, env=self.env, start_new_session=True)
         self.procs[slot] = (wid, p)
+        self.all_pids.append(p.pid)
+        with open(PIDFILE, "a") as f:
+            f.write(f"{p.pid}\n")
         threading.Thread(target=self.read, args=(p,), daemon=True).start()
+
+    def kill_all(self):
+        """Kill every worker this run ever spawned (idempotent; also used on crash)."""
+        for pid in self.all_pids:
+            try:
+                os.killpg(pid, signal.SIGCONT); os.killpg(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        if not getattr(self, "end_ms", None):
+            self.end_ms = now_ms()
+        open(PIDFILE, "w").close()
 
     def read(self, p):
         for line in p.stdout:
@@ -126,12 +197,37 @@ class Run:
                 self.log("RESUME", -1, wid, now_ms())
                 self.paused.discard(slot)
             threading.Timer(self.a.pause_s, resume).start()
+        elif f == "partition":
+            # black-hole traffic both ways (connections hang, no RST), heal after --partition-s
+            for stream in ("upstream", "downstream"):
+                toxi("POST", "/proxies/broker/toxics", {"name": f"cut_{stream}", "type": "timeout",
+                                                        "stream": stream, "attributes": {"timeout": 0}})
+            self.partitioned = True
+            self.log("PARTITION_START", -1, "-", now_ms())
+
+            def heal():
+                for stream in ("upstream", "downstream"):
+                    try:
+                        toxi("DELETE", f"/proxies/broker/toxics/cut_{stream}")
+                    except Exception:
+                        pass
+                self.log("PARTITION_END", -1, "-", now_ms())
+                self.partitioned = False
+            threading.Timer(self.a.partition_s, heal).start()
         elif f == "broker-restart":
             with self.broker_lock:
                 self.log("BROKER_DOWN", -1, "-", now_ms())
                 sh("docker", "restart", cname)
                 self.log("BROKER_UP", -1, "-", now_ms())
         self.faults_injected += 1
+
+    def safe_inject(self, cname):
+        """A fault that fails to inject is logged, not allowed to crash the run."""
+        try:
+            self.inject(cname)
+        except Exception as e:  # noqa: BLE001 - record and keep the run going
+            self.log("FAULT_ERROR", -1, "-", now_ms())
+            print(f"fault injection failed: {e!r}", file=sys.stderr)
 
     def check_exits(self):
         for slot, (wid, p) in list(self.procs.items()):
@@ -173,7 +269,7 @@ class Run:
         a = self.a
         n_long = a.jobs // a.long_every if a.long_every else 0
         split = a.jobs - n_long
-        enq = lambda *x: subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.env, check=True,
+        enq = lambda *x: subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.penv, check=True,
                                         stdout=subprocess.DEVNULL)
         if a.rate:
             self.enqueued, self.producing = 0, True
@@ -190,16 +286,18 @@ class Run:
         next_fault = t0 + a.fault_every
         while time.time() - t0 < a.fault_window + a.drain:
             self.check_exits()
-            if self.done() and not planned and not self.paused:
+            if self.done() and not planned and not self.paused and not self.partitioned:
                 break
             now = time.time()
             if a.fault != "none":
                 if planned:
-                    if now >= planned[0]:
+                    # never start a partition while the previous one is still active (overlapping
+                    # toxics conflict); it starts as soon as the network heals
+                    if now >= planned[0] and not (a.fault == "partition" and self.partitioned):
                         planned.pop(0)
-                        self.inject(cname)
+                        self.safe_inject(cname)
                 elif not a.faults and now < t0 + a.fault_window and now >= next_fault:
-                    self.inject(cname)
+                    self.safe_inject(cname)
                     # jitter (seeded) so different seeds hit different execution points
                     next_fault = time.time() + a.fault_every * random.uniform(0.5, 1.5)
             time.sleep(0.1)
@@ -225,6 +323,9 @@ def dump_broker(backend, cname):
         q = ("SELECT relname, n_live_tup FROM pg_stat_user_tables ORDER BY relname")
         res = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c", q, check=False)
         out = res.stdout.strip().splitlines()
+        st = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c",
+                "SELECT 'status:' || status, count(*) FROM asyncq_jobs GROUP BY status", check=False)
+        out += st.stdout.strip().splitlines()  # asyncq-only; harmless for other queues
     return out
 
 
@@ -235,6 +336,15 @@ def analyze(events, jobs, end_ms, stuck_ms):
     for kind, _, wid, ts in sorted(events, key=lambda e: e[3]):
         if kind == "PAUSE": pauses[wid].append([ts, end_ms])
         elif kind == "RESUME" and pauses[wid]: pauses[wid][-1][1] = ts
+    # a network partition cuts every worker off from the broker: for lease purposes it acts like a
+    # pause of all workers (they keep running jobs they can no longer renew)
+    partitions = []
+    for kind, _, _, ts in sorted(events, key=lambda e: e[3]):
+        if kind == "PARTITION_START": partitions.append([ts, end_ms])
+        elif kind == "PARTITION_END" and partitions: partitions[-1][1] = ts
+
+    def wpauses(wid):
+        return pauses[wid] + partitions
 
     def paused_past_lease(x, other_start):
         # x's worker froze for longer than the lease either
@@ -242,7 +352,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
         #  - shortly before x started (it claimed the job, froze, then ran a stale claim)
         return any(p1 - p0 > stuck_ms and
                    ((x[1] <= p0 <= other_start) or (x[1] - stuck_ms <= p1 <= x[1]))
-                   for p0, p1 in pauses[x[0]])
+                   for p0, p1 in wpauses(x[0]))
     execs = defaultdict(list)    # job -> [[wid, start, end]]
     for kind, job, wid, ts in sorted(events, key=lambda e: e[3]):
         if kind == "START":
@@ -252,7 +362,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
     res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[])
-    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP")]
+    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END")]
     worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
     for e in events:
         if e[0] in ("KILL", "EXIT", "PAUSE"):
@@ -267,11 +377,11 @@ def analyze(events, jobs, end_ms, stuck_ms):
         lo, hi = first[1], second[1]
         if any(lo <= t <= hi for t in worker_faults[first[0]]) or any(lo <= t <= hi for t in broker):
             return True
-        if any(p0 <= hi and p1 >= lo - stuck_ms for p0, p1 in pauses[second[0]]):
+        if any(p0 <= hi and p1 >= lo - stuck_ms for p0, p1 in wpauses(second[0])):
             return True
         # either execution ran a stale claim: its worker froze past the lease just before it started
         return any(p1 - p0 > stuck_ms and x[1] - stuck_ms <= p1 <= x[1]
-                   for x in (first, second) for p0, p1 in pauses[x[0]])
+                   for x in (first, second) for p0, p1 in wpauses(x[0]))
     for j in range(jobs):
         xs = execs.get(j, [])
         ends = sum(1 for x in xs if x[2] is not None)
@@ -299,7 +409,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
-    ap.add_argument("--fault", choices=["none", "kill", "pause", "broker-restart"], default="none")
+    ap.add_argument("--fault", choices=["none", "kill", "pause", "broker-restart", "partition"], default="none")
     ap.add_argument("--jobs", type=int, default=200)
     ap.add_argument("--work-ms", type=int, default=300)
     ap.add_argument("--long-every", type=int, default=0, help="every Nth job is long (0 = none)")
@@ -309,6 +419,7 @@ def main():
     ap.add_argument("--stuck-ms", type=int, default=2000, help="queue's stuck/visibility timeout")
     ap.add_argument("--fault-every", type=float, default=3.0)
     ap.add_argument("--pause-s", type=float, default=5.0)
+    ap.add_argument("--partition-s", type=float, default=5.0, help="duration of each network partition")
     ap.add_argument("--fault-window", type=float, default=20.0)
     ap.add_argument("--drain", type=float, default=40.0)
     ap.add_argument("--rate", type=float, default=0,
@@ -321,13 +432,18 @@ def main():
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     random.seed(a.seed)
-    cname, url = start_backend(a.backend)
-    r = Run(a, url)
+    left = kill_leftover_workers()
+    if left:
+        print(f"killed {left} leftover worker process group(s) from an earlier run", file=sys.stderr)
+    cname, direct_url, worker_url = start_backend(a.backend, proxied=(a.fault == "partition"))
+    r = Run(a, worker_url, producer_url=direct_url)
     try:
         r.go(cname)
     finally:
+        r.kill_all()
         broker_state = dump_broker(a.backend, cname)
-        sh("docker", "rm", "-f", cname, check=False)
+        sh("docker", "rm", "-f", cname, "queue-chaos-toxiproxy", check=False)
+        sh("docker", "network", "rm", NET, check=False)
     res = analyze(r.events, r.enqueued, r.end_ms, a.stuck_ms)
     os.makedirs(a.out, exist_ok=True)
     tag = f"{a.backend}-{a.fault}-seed{a.seed}-{int(time.time())}"
