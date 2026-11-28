@@ -16,3 +16,5 @@ adapters/hibiken-asynq/asynq-adapter
 adapters/river/river-adapter
 _build/
 deps/
+experiments/mutants/work/
+experiments/historical/work/

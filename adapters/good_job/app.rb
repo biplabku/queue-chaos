@@ -1,0 +1,51 @@
+# Single-file Rails app hosting GoodJob for the queue-chaos adapter (no generator, no config dir).
+require "rails"
+require "active_record/railtie"
+require "active_job/railtie"
+require "good_job"
+
+class ChaosApp < Rails::Application
+  config.load_defaults 8.1
+  config.eager_load = false
+  config.logger = Logger.new($stderr, level: :warn)
+  config.active_job.queue_adapter = :good_job
+  config.good_job.execution_mode = :external
+  config.good_job.enable_cron = false
+  config.good_job.retry_on_unhandled_error = false
+  config.good_job.shutdown_timeout = Integer(ENV.fetch("CHAOS_GRACE_MS", "25000")) / 1000.0
+  config.good_job.threads = Integer(ENV.fetch("CHAOS_CONCURRENCY", "4"))
+  config.good_job.queues = "chaos"
+  config.good_job.poll_interval = 1
+  config.secret_key_base = "queue-chaos-not-secret"
+end
+ENV["DATABASE_URL"] = ENV.fetch("CHAOS_URL")
+ChaosApp.initialize!
+ActiveRecord::Base.logger = nil
+GoodJob.logger = Logger.new($stderr, level: :warn)
+ActiveJob::Base.logger = Logger.new($stderr, level: :warn)
+
+def emit(kind, id)
+  $stdout.syswrite("#{kind} #{id} #{ENV["CHAOS_WORKER_ID"]} #{(Time.now.to_f * 1000).to_i}\n")
+end
+
+class ChaosJob < ActiveJob::Base
+  queue_as :chaos
+  retry_on StandardError, wait: 1.second, attempts: 25
+  def perform(id, ms)
+    emit("START", id)
+    sleep(ms / 1000.0)
+    emit("END", id)
+  end
+end
+
+# create tables once; concurrent callers can race on DDL, so retry
+require_relative "db/create_good_jobs"
+20.times do |i|
+  break if ActiveRecord::Base.connection.table_exists?(:good_jobs)
+  begin
+    CreateGoodJobs.new.migrate(:up)
+  rescue ActiveRecord::StatementInvalid
+    ActiveRecord::Base.connection_pool.disconnect!
+    sleep 0.1 + 0.05 * i
+  end
+end

@@ -183,6 +183,12 @@ class Run:
         slot = random.choice(free)
         wid, p = self.procs[slot]
         f = self.a.fault
+        if f == "mix":
+            # harsh mode: every injection draws a fault type (seeded); faults overlap in time (pause and
+            # partition are timed, so a kill/term/restart can land while they are active). Never two
+            # partitions at once (overlapping toxics conflict).
+            kinds = [k for k in self.a.mix.split(",") if not (k == "partition" and self.partitioned)]
+            f = random.choice(kinds)
         if f == "kill":
             sig(p, signal.SIGKILL); p.wait()
             self.log("KILL", -1, wid, now_ms())
@@ -268,7 +274,13 @@ class Run:
         while time.time() < t_end:
             t = time.time()
             with self.broker_lock:
-                enq(nid, nid + per, a.work_ms)
+                # --long-every with --rate: the last job of every max(1, long_every // rate)-th batch is long
+                if a.long_every and (nid // per) % max(1, a.long_every // per) == 0:
+                    if per > 1:
+                        enq(nid, nid + per - 1, a.work_ms)
+                    enq(nid + per - 1, nid + per, a.long_ms)
+                else:
+                    enq(nid, nid + per, a.work_ms)
             nid += per
             self.enqueued = nid
             time.sleep(max(0.0, 1.0 - (time.time() - t)))
@@ -345,6 +357,11 @@ def dump_broker(backend, cname):
         st = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c",
                 "SELECT 'status:' || status, count(*) FROM asyncq_jobs GROUP BY status", check=False)
         out += st.stdout.strip().splitlines()  # asyncq-only; harmless for other queues
+        gj = sh("docker", "exec", cname, "psql", "-U", "postgres", "-d", "chaos", "-At", "-F", "\t", "-c",
+                "SELECT 'good_jobs_unfinished', count(*) FILTER (WHERE finished_at IS NULL), "
+                "'claimed', count(*) FILTER (WHERE finished_at IS NULL AND locked_by_id IS NOT NULL) FROM good_jobs",
+                check=False)
+        out += gj.stdout.strip().splitlines()  # good_job-only; harmless for other queues
     return out
 
 
@@ -428,7 +445,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
-    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition"], default="none")
+    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "mix"], default="none")
+    ap.add_argument("--mix", default="kill,term,pause,broker-restart,partition",
+                    help="mix fault: comma-separated fault types to draw from (seeded)")
     ap.add_argument("--jobs", type=int, default=200)
     ap.add_argument("--work-ms", type=int, default=300)
     ap.add_argument("--long-every", type=int, default=0, help="every Nth job is long (0 = none)")
@@ -456,7 +475,7 @@ def main():
     left = kill_leftover_workers()
     if left:
         print(f"killed {left} leftover worker process group(s) from an earlier run", file=sys.stderr)
-    cname, direct_url, worker_url = start_backend(a.backend, proxied=(a.fault == "partition"))
+    cname, direct_url, worker_url = start_backend(a.backend, proxied=(a.fault in ("partition", "mix")))
     r = Run(a, worker_url, producer_url=direct_url)
     try:
         r.go(cname)

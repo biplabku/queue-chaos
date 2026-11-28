@@ -273,8 +273,8 @@ lost (standalone `repros/sidekiq-term-loss/minimal.rb`, one process, TERM at a r
 `-t 2` 6/10, `-t 3` 0/10). Traced cause: idle processors stay blocked in a 2 s `BRPOP` started before the TERM;
 `wait_for` starts hard shutdown ~0.5 s before the deadline; `bulk_requeue` pushes the job, Redis serves it to a
 blocked `BRPOP` of the same process, and `processor.kill` drops it (same millisecond in the trace). Jobs pushed
-between the kill and process exit are lost the same way. The default `-t 25` is not affected. No existing upstream
-issue found; draft report pending approval. Harness consequence: Sidekiq `term` runs use `--grace-s >= 5` for the
+between the kill and process exit are lost the same way. The default `-t 25` is not affected. Reported as sidekiq/sidekiq#7129
+(2026-11-28); the maintainer replied that `-t` this low is not a reasonable value: works as designed. Harness consequence: Sidekiq `term` runs use `--grace-s >= 5` for the
 matrix; the `-t <= 2` case is reported as this finding, not mixed into the headline numbers.
 
 Method notes: first smoke discarded (adapter loaded itself twice via `-r`; archived in
@@ -331,3 +331,52 @@ Adapter bugs found and fixed before these numbers (runs archived, not counted): 
 build lock (`results-oban-smoke-mixlock/`); stdout port closed with the first job process (`-portbug/`); Oban started
 outside a supervision tree was killed ~50 ms after SIGTERM, ignoring the grace period, giving 4 false redeliveries
 (`-nosup/`). Lesson for every adapter: check TERM→EXIT time against the grace period before trusting `term` numbers.
+
+## 2026-11-28 — pg-boss 12.40.0 adapter (Postgres): smoke results (clean)
+
+New adapter `adapters/pg-boss` (Node 22). `--stuck-ms` → queue `heartbeatSeconds` (min 10); supervise/monitor 1 s;
+retryDelay 1 s. SIGTERM → `stop({ graceful: true, timeout: grace })`.
+
+| run | lost | dup | notes |
+|---|---|---|---|
+| none (300) | 0 | 0 | |
+| kill (600) | 0 | 0 | 8 retried after missed heartbeats |
+| pause 15 s > heartbeat 10 s (600) | 0 | 4 | all `lease_overlap` (inherent) |
+| broker-restart / partition 5 s (600 each) | 0 | 0 | |
+| term grace 1 s, 400 jobs, every 4th 8 s | 0 | 0 | 8 aborted at the deadline (exit ~1.08 s after TERM), all retried |
+| term grace 5 s, same jobs | 0 | 0 | 0 aborted; workers waited up to ~3.5 s for running jobs |
+
+Adapter fix: pg-boss also aborts a job's `AbortSignal` after the handler returns, so the first long-job run logged a
+CANCEL after every END (archived `term-long-g1-invalid/`); CANCEL is now logged only while the job runs. That run and
+the 600-job term run also had no job in flight at any TERM (work done before the faults), so term is reported only
+from the 400-job runs. Check for every adapter: at least one job must span a TERM, or the term run tests nothing.
+
+## 2026-11-28 — D11: seeded-bug suite on BullMQ 6.7.10 (detection rate)
+
+12 mutants, each one classic delivery bug in a private copy of BullMQ (`experiments/mutants/mutants.py`; every edit
+must match exactly once, and the build asserts the file Node actually loads is patched). M10 is a control that only
+changes requeue order. Each mutant and the unmodified reference ran the same 6 configs (none, kill, pause,
+broker-restart, partition at 20 jobs/s; plus 200 jobs with every 4th 15 s > 10 s lock), seed 1. "Detected" = a signal
+beyond the reference run: more lost, concurrent, unexplained or duplicate completions.
+
+| mutant | bug | detected by |
+|---|---|---|
+| M02 | stalled job removed, never requeued | kill (3 lost) |
+| M03 | stalled job requeued twice | kill (4 concurrent, 4 unexplained dup), pause |
+| M04 | lock never renewed | long jobs (12 concurrent, 36 dup) |
+| M05 | only first job's lock renewed | long jobs (15 concurrent, 35 dup) |
+| M06 | fetch not recorded in active list | kill (7 lost) |
+| M07 | stalled checker never runs | kill (8 lost) |
+| M08 | lock TTL 1 ms | every config |
+| M09 | bulk enqueue drops last job | every config (30 lost) |
+| M11 | completion leaves job in active list | every config |
+| M10 (control) | requeue order only | not detected (correct) |
+| M01 | stalled check ignores live lock | not detected: equivalent while renewal works (`extendLock(s)` removes the job from the stalled set with `SREM`); 2 more long-job seeds queued |
+| M12 | stall limit `>=` instead of `>` | inconclusive: its kill run had 0 redeliveries (no job in flight on a killed worker; reference had 4), so the code path was not exercised; 3 more kill seeds queued |
+
+Detection so far: 9 of 11 non-control mutants (M01 likely equivalent, M12 pending), 0 false positives on the control.
+Which fault finds what: kill finds stalled-path bugs, long jobs find lock-renewal bugs; partition and broker-restart
+added no detection beyond the gross mutants in this suite.
+
+Invalid first attempt (archived `results-mutants-invalid-esm-only/`): BullMQ has no `exports` map, so Node's ESM import
+loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behaved like the reference.

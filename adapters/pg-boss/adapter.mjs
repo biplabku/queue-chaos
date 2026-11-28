@@ -39,8 +39,13 @@ if (cmd === "enqueue") {
     async ([job]) => {
       emit("START", job.data.id);
       await new Promise((resolve, reject) => {
-        const t = setTimeout(resolve, job.data.workMs);
-        job.signal?.addEventListener("abort", () => { clearTimeout(t); emit("CANCEL", job.data.id); reject(new Error("aborted")); });
+        // pg-boss also aborts the signal after a job finishes (cleanup); only count aborts while running
+        let done = false;
+        const t = setTimeout(() => { done = true; resolve(); }, job.data.workMs);
+        job.signal?.addEventListener("abort", () => {
+          if (done) return;
+          done = true; clearTimeout(t); emit("CANCEL", job.data.id); reject(new Error("aborted"));
+        });
       });
       emit("END", job.data.id);
     },
