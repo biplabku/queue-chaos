@@ -49,3 +49,14 @@ require_relative "db/create_good_jobs"
     sleep 0.1 + 0.05 * i
   end
 end
+# Repro-only experiment (repros/goodjob-pg-restart): never set by chaos.py.
+if ENV["GJ_PATCH_INACTIVE"] == "1"
+  GoodJob::Process.class_eval do
+    scope :inactive, (lambda do
+      query = joins_advisory_locks
+      stale = arel_table[:updated_at].lt(GoodJob::Process::EXPIRED_INTERVAL.ago)
+      query.where(lock_type: :advisory).advisory_unlocked.where(stale)
+        .or(query.where(lock_type: nil).where(stale))
+    end)
+  end
+end

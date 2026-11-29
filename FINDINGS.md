@@ -393,6 +393,16 @@ loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behav
   with messages popped onto a connection that is dead when the partition heals. Next: re-run 3 seeds with the
   PR #2831 branch (same A/B as before) to confirm the fix covers this mix.
 - apalis (concurrent + unexplained dups): pending solo re-runs.
+- **GoodJob: concurrent execution in 19/20 seeds — REPRODUCED standalone and root-caused (repros/goodjob-pg-restart).** 4/4 jobs double-run after one Postgres restart with 2 processes, all 3 lock strategies; patching `Process.inactive` to also require a stale heartbeat fixes skiplocked/hybrid (0/4 in 4 trials). Apparently unreported (experiments/feature-research.md part A). Original triage notes:
+  s1: every overlap is a job that was running when Postgres restarted; a second worker started the same job
+  0.2–0.6 s after BROKER_UP while the first run continued and ENDed. Likely mechanism: GoodJob's session-level
+  advisory lock is dropped when the DB session dies, so the job looks unlocked and is re-claimed while the original
+  process still executes it. River/Oban (row leases) show no concurrent runs under the same faults. Before reporting:
+  check GoodJob docs/issues for this as documented behaviour, re-run alone, minimal repro (one long job + pg restart).
+- arq/asynq/dramatiq: isolated 1–2 lost or concurrent in a few seeds; triage after GoodJob.
+- **D11 follow-up: M12 (stall-limit off-by-one) now detected** under kill s2–s4 (lost 5/12/12 vs REF 0/0/0).
+  M01 stays undetected under long jobs s2–s3 (equivalent mutant: extendLock removes the job from the stalled set).
+  D11 result: 10/11 mutants detected, 1 equivalent, control clean.
 
 ## Disclosures for the new adapters (non-default settings)
 - Dramatiq: `maintenance_chance=1e6` (heartbeat/requeue maintenance on every poll instead of rare random). Without it

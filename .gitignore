@@ -20,3 +20,4 @@ experiments/mutants/work/
 experiments/historical/work/
 adapters/faktory/faktory-adapter
 .chaos-workers-i*.pids
+*.err
