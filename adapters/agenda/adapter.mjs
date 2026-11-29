@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for Agenda 6.x (MongoDB). Protocol: see ../../README.md.
 // CHAOS_URL is a mongodb:// URL. Agenda 6 splits storage into @agendajs/mongo-backend (pinned) + mongodb driver.
 // CHAOS_STUCK_MS -> job definition lockLifetime: a job whose lockedAt is older than this is considered
@@ -41,6 +42,8 @@ if (process.argv[2] === "work") agenda.define(
     const { id, workMs } = job.attrs.data;
     running.add(id);
     emit("START", id);
+    { const pe = Number(process.env.CHAOS_POISON_EVERY || 0), pid = id;
+      if (pe > 1 && pid % pe === pe - 2) { if (process.env.CHAOS_POISON === "crash") process.kill(process.pid, "SIGKILL"); throw new Error("poison job"); } }
     await new Promise((r) => setTimeout(r, workMs));
     emit("END", id);
     running.delete(id);

@@ -430,3 +430,50 @@ loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behav
 - Resque: a ppid watcher kills forked workers when the parent is SIGKILLed (models a host crash).
 - Huey and Resque are at-most-once by design; Graphile Worker holds a 4 h lock (killed jobs recover after 4 h, outside
   the run window); Faktory re-delivers after its reservation timeout (~105 s observed).
+
+## Disk-full class (results-resource/disk, 7 Postgres queues × 5 seeds; 6 × 8 s fills in 60 s ≈ 80% full — extreme duty)
+- No queue lost a job. River, Graphile Worker clean; pg-boss/GoodJob a few unexplained re-runs (likely finalize failures).
+- Solid Queue: concurrent 2–4 in 4/5 seeds, 157 FinalizationError + PG::DiskFull — the #842 path triggered by disk
+  full alone (no restart). Candidate follow-up comment on #842 (ask first).
+- Oban: concurrent 1–4 in 5/5 seeds; long jobs re-run up to 6× (each ENDed); nothing in stderr. Candidate; re-running at
+  realistic duty (results-resource/disk-mild: 2 × 5 s in 60 s) before any claim.
+- apalis-pg: 77 worker exits "Failed to poll backend: ... No space left on device" — workers stop on a transient DB
+  error instead of retrying (same family as apalis-redis#127). Concurrent = CANCEL-time overlaps.
+- Disk-full at realistic duty (results-resource/disk-mild, 2 × 5 s fills in 60 s, 5 seeds):
+  - Oban: 0 concurrent, 0 unexplained in 5/5 → the 80%-duty overlaps were an artifact of a nearly always full disk
+    (completions couldn't be recorded). Not a bug; reported only as a stress result.
+  - Solid Queue: s5 concurrent=4 with 10 FinalizationError + 25 PG::DiskFull → disk full alone triggers the #842 path
+    at realistic duty (1/5 seeds). Overlapping jobs include short ones: any job running on the stopped worker is released.
+
+## Poison-job class — crash smoke (results-poison/crash, 1 seed, 1 in 50 jobs kills its executing process)
+| Queue | starts per poison job | worker exits | healthy jobs | verdict |
+|---|---|---|---|---|
+| BullMQ | 2 (exactly) | 12 | all done | bounded: maxStalledCount=1 → failed |
+| Sidekiq OSS | 1 | 6 | 9 lost with it | documented: BasicFetch drops in-flight jobs of the crashed process |
+| River | 7–9 (run ended first) | 37 | 9 unfinished at end | crash counted as attempt; needs longer run to see the max_attempts stop |
+| Celery reliable | 3,358–4,643 | 0 (children respawn) | all done | documented: task_reject_on_worker_lost warns about message loops |
+| GoodJob | 44–716 (2 ids reached) | 757 | 203 never ran | documented default: interrupted jobs retried without limit; opt-in InterruptErrors + retry_on bounds it. One poison job crash-loops the fleet and starves the queue. |
+No new bug; strong documented-default comparison for the paper. Next: full poison run (crash + raise, 18 queues, longer drain).
+
+## Poison (crash) full run, 2026-11-29 (19 configs x 3 seeds, 300 jobs, 6 poison ids, drain 150 s)
+Poison job = crashes its worker process each time it runs. Healthy jobs not finished by run end, split into
+never-started / started-but-no-END (killed alongside the poison job):
+- 0 healthy unfinished: bullmq, celery, rq, resque (per-job process isolation or bounded retries).
+- Collateral only, recovered within the library's recovery interval (most started <20 s before run end): oban,
+  pg-boss, river, solid_queue, graphile-worker, arq, faktory, agenda, dramatiq, asynq, apalis-pg.
+- asynq: some healthy jobs stuck 150-200 s. Standalone repro (repros/asynq-poison-orphan): recovery works
+  (~66 s cycle = 30 s lease + 60 s recoverer), but the poison task is recovered in the same batch and crashes
+  the process again, re-killing its siblings each cycle (MaxRetry 25). Shared-process behaviour, not a bug.
+- Never-started healthy jobs: sidekiq 8-12 (BasicFetch drops fetched jobs on crash, documented), huey 3-5
+  (no recovery, documented), good_job ~200 (unbounded interrupt retries, documented; see smoke),
+  apalis-redis 8-16 (untriaged: fetched-but-never-started after crash?), apalis-pg 1-4 (untriaged).
+
+## D10 triage (2026-11-29, complete: 253 runs)
+- Documented: sidekiq kill/partition (BasicFetch), solid_queue kill (failed w/ ProcessPrunedError), huey (no recovery),
+  graphile kill (4 h lock), resque restart/partition (worker exits on Redis error; unsupervised), pause lease overlaps
+  (oban, pg-boss, river, dramatiq: pause 15 s > lease 10 s). good_job partition overlap: dev mode, discard.
+- arq restart/partition: worker exits on Redis ConnectionError - known upstream (python-arq/arq#498 open, #435). Not ours.
+- graphile-worker restart/partition: reported graphile/worker#662.
+- graphile-worker term-long: NEW - jobs aborted by graceful shutdown stay locked (failJob not awaited); repro + fix
+  in repros/graphile-shutdown (stock 4/4 locked in 4/4 trials, fixed 0/4). Draft upstream/graphile-worker-shutdown-issue.md.
+- Remaining: dramatiq broker-restart lost 8 (1/3 runs), arq pause lost 8-12.

@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for pg-boss (Postgres). Protocol: see ../../README.md.
 // CHAOS_STUCK_MS -> queue heartbeatSeconds (min 10; a job whose worker stops heartbeating is retried).
 // supervise/monitor intervals 1 s so detection time is set by heartbeatSeconds; retryDelay 1 s so runs
@@ -38,6 +39,8 @@ if (cmd === "enqueue") {
     { batchSize: 1, localConcurrency: Number(process.env.CHAOS_CONCURRENCY || 4), pollingIntervalSeconds: 0.5 },
     async ([job]) => {
       emit("START", job.data.id);
+      { const pe = Number(process.env.CHAOS_POISON_EVERY || 0), pid = job.data.id;
+        if (pe > 1 && pid % pe === pe - 2) { if (process.env.CHAOS_POISON === "crash") process.kill(process.pid, "SIGKILL"); throw new Error("poison job"); } }
       await new Promise((resolve, reject) => {
         // pg-boss also aborts the signal after a job finishes (cleanup); only count aborts while running
         let done = false;

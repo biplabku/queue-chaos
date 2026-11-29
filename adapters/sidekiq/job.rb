@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 # CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test)
 # Job class + Redis config, loaded by both the client (enqueue) and the Sidekiq server (-r).
 require "sidekiq"
@@ -16,6 +17,11 @@ class ChaosJob
 
   def perform(id, work_ms)
     emit("START", id)
+    pe = ENV["CHAOS_POISON_EVERY"].to_i
+    if pe > 1 && id % pe == pe - 2
+      Process.kill(:KILL, Process.pid) if ENV["CHAOS_POISON"] == "crash"
+      raise "poison job"
+    end
     begin
       if ENV["CHAOS_JOB"] == "cpu"
         t = Process.clock_gettime(Process::CLOCK_MONOTONIC); x = 0

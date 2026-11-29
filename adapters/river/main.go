@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for River (github.com/riverqueue/river, Postgres). Protocol: see ../../README.md.
 // CHAOS_STUCK_MS -> JobTimeout and RescueStuckJobsAfter (River's rescuer re-schedules jobs whose worker vanished).
 // Only other non-default setting: a 1 s retry policy (default is exponential) so runs drain.
@@ -37,6 +38,12 @@ func emit(kind string, id int) {
 
 func (w *ChaosWorker) Work(ctx context.Context, j *river.Job[ChaosArgs]) error {
 	emit("START", j.Args.ID)
+	if pe, _ := strconv.Atoi(os.Getenv("CHAOS_POISON_EVERY")); pe > 1 && j.Args.ID%pe == pe-2 {
+		if os.Getenv("CHAOS_POISON") == "crash" {
+			syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		}
+		return fmt.Errorf("poison job")
+	}
 	select {
 	case <-time.After(time.Duration(j.Args.Ms) * time.Millisecond):
 		emit("END", j.Args.ID)

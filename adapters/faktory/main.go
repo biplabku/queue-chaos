@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for Faktory (github.com/contribsys/faktory server 1.10.0, Go client + faktory_worker_go 1.7.0).
 // Protocol: see ../../README.md. CHAOS_URL tcp://host:port is mapped to FAKTORY_URL.
 // CHAOS_STUCK_MS -> job.ReserveFor (seconds, rounded up). The server clamps reserve_for to a 60 s minimum
@@ -22,6 +23,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"syscall"
 	"time"
 
 	faktory "github.com/contribsys/faktory/client"
@@ -96,6 +98,12 @@ func main() {
 		mgr.Register("chaos", func(ctx context.Context, args ...interface{}) error {
 			id, ms := int(args[0].(float64)), int(args[1].(float64))
 			emit("START", id, wid)
+			if pe, _ := strconv.Atoi(os.Getenv("CHAOS_POISON_EVERY")); pe > 1 && id%pe == pe-2 {
+				if os.Getenv("CHAOS_POISON") == "crash" {
+					syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				}
+				return fmt.Errorf("poison job")
+			}
 			select {
 			case <-time.After(time.Duration(ms) * time.Millisecond):
 				emit("END", id, wid)

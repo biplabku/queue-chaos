@@ -1,0 +1,66 @@
+name: queue-chaos
+description: Run queue-chaos fault injection against your job queue adapter and fail on lost or duplicate execution.
+inputs:
+  adapter:
+    description: Path to your adapter executable (see docs/QUICKSTART.md)
+    required: true
+  broker:
+    description: Broker started in docker for the run (redis, postgres, mongo, faktory)
+    default: redis
+  fault:
+    description: none, kill, term, pause, broker-restart, partition, diskfull, mix
+    default: kill
+  seeds:
+    description: Number of seeds to run (1..N)
+    default: "3"
+  duration:
+    description: Seconds of fault injection per run (--fault-window)
+    default: "20"
+  extra-args:
+    description: Extra arguments passed to queue-chaos
+    default: ""
+  source:
+    description: pip requirement for queue-chaos
+    default: "git+https://github.com/biplabku/queue-chaos"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install queue-chaos
+      shell: bash
+      run: pip install "${{ inputs.source }}"
+    - name: Run
+      shell: bash
+      env:
+        QC_ADAPTER: ${{ inputs.adapter }}
+        QC_BROKER: ${{ inputs.broker }}
+        QC_FAULT: ${{ inputs.fault }}
+        QC_SEEDS: ${{ inputs.seeds }}
+        QC_DURATION: ${{ inputs.duration }}
+        QC_EXTRA: ${{ inputs.extra-args }}
+      run: |
+        rc=0
+        for seed in $(seq 1 "$QC_SEEDS"); do
+          queue-chaos --adapter "$QC_ADAPTER" --backend "$QC_BROKER" --fault "$QC_FAULT" \
+            --fault-window "$QC_DURATION" --seed "$seed" --out queue-chaos-results $QC_EXTRA || rc=1
+        done
+        # queue-chaos exits 1 on lost/concurrent; also fail on dup_unexplained
+        python3 - <<'PY' || rc=1
+        import glob, json, sys
+        bad = 0
+        for f in sorted(glob.glob("queue-chaos-results/*.json")):
+            r = json.load(open(f))["result"]
+            n = {k: len(r[k]) for k in ("lost", "concurrent", "dup_unexplained")}
+            print(f, n)
+            bad += sum(n.values())
+        sys.exit(1 if bad else 0)
+        PY
+        exit $rc
+    - name: Upload results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: queue-chaos-results
+        path: queue-chaos-results/

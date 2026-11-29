@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (arq: the worker process dies)
 """queue-chaos adapter for arq 0.28.0 (Redis). Protocol: see ../../README.md.
 CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test); CHAOS_JOB=block: time.sleep in the async handler.
 
@@ -30,6 +31,11 @@ def emit(kind, job_id):
 
 async def chaos(ctx, job_id, work_ms):
     emit("START", job_id)
+    _pe = int(os.environ.get("CHAOS_POISON_EVERY") or 0)
+    if _pe > 1 and job_id % _pe == _pe - 2:
+        if os.environ.get("CHAOS_POISON") == "crash":
+            __import__("os").kill(os.getpid(), __import__("signal").SIGKILL)
+        raise RuntimeError("poison job")
     try:
         _m = os.environ.get("CHAOS_JOB")
         if _m == "cpu":

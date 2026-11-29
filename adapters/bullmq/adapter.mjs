@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for BullMQ (Redis). Protocol: see ../../README.md.
 // CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test); CHAOS_JOB=block: Atomics.wait.
 // CHAOS_STUCK_MS -> lockDuration and stalledInterval (BullMQ's stalled-job detection).
@@ -31,6 +32,8 @@ if (cmd === "enqueue") {
     QUEUE,
     async (job) => {
       emit("START", job.data.id);
+      { const pe = Number(process.env.CHAOS_POISON_EVERY || 0), pid = job.data.id;
+        if (pe > 1 && pid % pe === pe - 2) { if (process.env.CHAOS_POISON === "crash") process.kill(process.pid, "SIGKILL"); throw new Error("poison job"); } }
       if (process.env.CHAOS_JOB === "cpu") { const t = performance.now(); let x = 0; while (performance.now() - t < job.data.workMs) x = (x * 31 + 7) % 1000003; }
       else if (process.env.CHAOS_JOB === "block") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, job.data.workMs);
       else await new Promise((r) => setTimeout(r, job.data.workMs));

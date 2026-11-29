@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for Graphile Worker 0.18.0 (Postgres). Protocol: see ../../README.md.
 // CHAOS_STUCK_MS -> IGNORED. Graphile Worker releases jobs locked by a dead worker only after a hard-coded
 //   `interval '4 hours'` inside its SQL (get_job / complete_jobs); no option changes it. The only related knobs
@@ -50,6 +51,8 @@ if (cmd === "enqueue") {
       chaos: async (payload, helpers) => {
         const { id, workMs } = payload;
         emit("START", id);
+        { const pe = Number(process.env.CHAOS_POISON_EVERY || 0), pid = id;
+          if (pe > 1 && pid % pe === pe - 2) { if (process.env.CHAOS_POISON === "crash") process.kill(process.pid, "SIGKILL"); throw new Error("poison job"); } }
         await new Promise((resolve, reject) => {
           let done = false;
           const t = setTimeout(() => { done = true; resolve(); }, workMs);

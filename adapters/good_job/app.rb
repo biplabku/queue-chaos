@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 # CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test)
 # Single-file Rails app hosting GoodJob for the queue-chaos adapter (no generator, no config dir).
 require "rails"
@@ -34,6 +35,11 @@ class ChaosJob < ActiveJob::Base
   retry_on StandardError, wait: 1.second, attempts: 25
   def perform(id, ms)
     emit("START", id)
+    pe = ENV["CHAOS_POISON_EVERY"].to_i
+    if pe > 1 && id % pe == pe - 2
+      Process.kill(:KILL, Process.pid) if ENV["CHAOS_POISON"] == "crash"
+      raise "poison job"
+    end
     if ENV["CHAOS_JOB"] == "cpu"
       t = Process.clock_gettime(Process::CLOCK_MONOTONIC); x = 0
       x = (x * 31 + 7) % 1000003 while Process.clock_gettime(Process::CLOCK_MONOTONIC) - t < ms / 1000.0
@@ -60,9 +66,9 @@ if ENV["GJ_PATCH_INACTIVE"] == "1"
   GoodJob::Process.class_eval do
     scope :inactive, (lambda do
       query = joins_advisory_locks
-      stale = arel_table[:updated_at].lt(GoodJob::Process::EXPIRED_INTERVAL.ago)
+      stale = arel_table[:updated_at].lt((GoodJob::Process::STALE_INTERVAL * 2).ago)
       query.where(lock_type: :advisory).advisory_unlocked.where(stale)
-        .or(query.where(lock_type: nil).where(stale))
+        .or(query.where(lock_type: nil).where(arel_table[:updated_at].lt(GoodJob::Process::EXPIRED_INTERVAL.ago)))
     end)
   end
 end

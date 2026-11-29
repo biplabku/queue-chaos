@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 # Single-file Rails app hosting Solid Queue for the queue-chaos adapter (no generator, no config dir).
 require "rails"
 require "active_record/railtie"
@@ -35,6 +36,11 @@ class ChaosJob < ActiveJob::Base
   retry_on StandardError, wait: 1.second, attempts: 25
   def perform(id, ms)
     emit("START", id)
+    pe = ENV["CHAOS_POISON_EVERY"].to_i
+    if pe > 1 && id % pe == pe - 2
+      Process.kill(:KILL, Process.pid) if ENV["CHAOS_POISON"] == "crash"
+      raise "poison job"
+    end
     sleep(ms / 1000.0)
     emit("END", id)
   end

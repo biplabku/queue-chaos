@@ -14,9 +14,11 @@ if [ "$1" = disk ]; then export QC_INSTANCE=1
   run disk graphile-worker "X=1" --adapter adapters/graphile-worker/adapter $K
   run disk apalis-pg "X=1" --adapter adapters/apalis/target/release/chaos-adapter-apalis $K
 fi
-if [ "$1" = slow ]; then export QC_INSTANCE=3
-  # Slow consumer: CPU-bound long jobs (8 s) > stuck/lock timeout (3 s), no injected faults
-  K="--fault none --rate 20 --fault-window 60 --stuck-ms 3000 --long-every 10 --long-ms 8000 --drain 180 --supervise"
+if [ "$1" = slow ]; then export QC_INSTANCE=${QC_INSTANCE:-3}
+  # Slow consumer: CPU-bound long jobs (8 s) > stuck/lock timeout (3 s), no injected faults.
+  # Load must stay below capacity: 3 workers, demand = rate x (0.9x0.3 + 0.1x8) = 1.07 CPU-s/s at rate 1 (~35%).
+  # (First attempt at rate 20 was ~7x over capacity: backlog, not correctness; archived slow-invalid-overload-rate20.)
+  K="--fault none --rate 1 --fault-window 180 --stuck-ms 3000 --long-every 10 --long-ms 8000 --drain 180 --supervise"
   run slow bullmq "CHAOS_JOB=cpu" --adapter adapters/bullmq/adapter $K
   run slow arq "CHAOS_JOB=cpu" --adapter adapters/arq/adapter $K
   run slow sidekiq "CHAOS_JOB=cpu" --adapter adapters/sidekiq/adapter $K

@@ -1,0 +1,10 @@
+FROM postgres:16
+RUN apt-get update && apt-get install -y --no-install-recommends faketime && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /qc && echo '+0' > /qc/faketime && chmod 777 /qc && chmod 666 /qc/faketime \
+ && ln -s "$(dirname "$(find /usr/lib -name libfaketime.so.1 | head -1)")" /usr/lib/faketime-dir
+ENV LD_PRELOAD=/usr/lib/faketime-dir/libfaketime.so.1 \
+    FAKETIME_TIMESTAMP_FILE=/qc/faketime FAKETIME_NO_CACHE=1
+COPY qc-entry.sh /usr/local/bin/qc-entry.sh
+RUN chmod +x /usr/local/bin/qc-entry.sh
+ENTRYPOINT ["qc-entry.sh"]
+CMD ["postgres"]

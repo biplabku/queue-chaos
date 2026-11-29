@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws)
 // queue-chaos adapter for Asynq (github.com/hibiken/asynq, Redis). Protocol: see ../../README.md.
 // Asynq keeps active tasks under a fixed 30 s lease; a recoverer (about once a minute) moves expired
 // ones to retry, so CHAOS_STUCK_MS has no equivalent and is ignored. RetryDelayFunc is set to 1 s
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/hibiken/asynq"
@@ -72,6 +74,12 @@ func main() {
 				return err
 			}
 			emit("START", p.ID)
+			if pe, _ := strconv.Atoi(os.Getenv("CHAOS_POISON_EVERY")); pe > 1 && p.ID%pe == pe-2 {
+				if os.Getenv("CHAOS_POISON") == "crash" {
+					syscall.Kill(os.Getpid(), syscall.SIGKILL)
+				}
+				return fmt.Errorf("poison job")
+			}
 			select {
 			case <-time.After(time.Duration(p.Ms) * time.Millisecond):
 				emit("END", p.ID)

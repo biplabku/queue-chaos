@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (huey: the consumer process dies)
 """queue-chaos adapter for Huey 3.x (RedisHuey). Protocol: see ../../README.md.
 
 CHAOS_STUCK_MS: ignored. Huey has no visibility timeout/lease/ack: a task is popped (removed) from the
@@ -28,6 +29,11 @@ def emit(kind, job_id):
 @huey.task(retries=25, retry_delay=1, name="chaos")
 def chaos(job_id, work_ms):
     emit("START", job_id)
+    _pe = int(os.environ.get("CHAOS_POISON_EVERY") or 0)
+    if _pe > 1 and job_id % _pe == _pe - 2:
+        if os.environ.get("CHAOS_POISON") == "crash":
+            __import__("os").kill(os.getpid(), __import__("signal").SIGKILL)
+        raise RuntimeError("poison job")
     time.sleep(work_ms / 1000)
     emit("END", job_id)
 

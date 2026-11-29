@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (celery prefork: the pool child dies)
 """queue-chaos adapter for Celery (Redis broker). Protocol: see ../../README.md.
 
 CHAOS_MODE:
@@ -30,6 +31,11 @@ def emit(kind, job_id):
 @app.task(name="chaos")
 def chaos(job_id, work_ms):
     emit("START", job_id)
+    _pe = int(os.environ.get("CHAOS_POISON_EVERY") or 0)
+    if _pe > 1 and job_id % _pe == _pe - 2:
+        if os.environ.get("CHAOS_POISON") == "crash":
+            __import__("os").kill(os.getpid(), __import__("signal").SIGKILL)
+        raise RuntimeError("poison job")
     time.sleep(work_ms / 1000)
     emit("END", job_id)
 

@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (oban: the whole BEAM VM halts with 137)
 # queue-chaos adapter for Oban (OSS, Postgres). Protocol: see ../../README.md.
 # CHAOS_STUCK_MS -> Oban.Plugins.Lifeline rescue_after (re-runs jobs left `executing` by a dead node);
 # Lifeline interval = 1 s so rescue timing is set by rescue_after, not the plugin's 1 min default.
@@ -23,6 +24,13 @@ defmodule ObanChaos.Job do
   @impl true
   def perform(%Oban.Job{args: %{"id" => id, "ms" => ms}}) do
     ObanChaos.emit("START", id)
+    pe = String.to_integer(System.get_env("CHAOS_POISON_EVERY") || "0")
+
+    if pe > 1 and rem(id, pe) == pe - 2 do
+      if System.get_env("CHAOS_POISON") == "crash", do: System.halt(137)
+      raise "poison job"
+    end
+
     Process.sleep(ms)
     ObanChaos.emit("END", id)
     :ok

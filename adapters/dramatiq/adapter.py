@@ -1,3 +1,4 @@
+# CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (dramatiq: the worker process dies)
 """queue-chaos adapter for Dramatiq (RedisBroker). Protocol: see ../../README.md.
 
 CHAOS_STUCK_MS -> RedisBroker(heartbeat_timeout=<ms>). Dramatiq has no per-message visibility timeout:
@@ -37,6 +38,11 @@ def emit(kind, job_id):
 @dramatiq.actor(queue_name="chaos", actor_name="chaos", max_retries=25, min_backoff=1000, max_backoff=1000)
 def chaos(job_id, work_ms):
     emit("START", job_id)
+    _pe = int(os.environ.get("CHAOS_POISON_EVERY") or 0)
+    if _pe > 1 and job_id % _pe == _pe - 2:
+        if os.environ.get("CHAOS_POISON") == "crash":
+            __import__("os").kill(os.getpid(), __import__("signal").SIGKILL)
+        raise RuntimeError("poison job")
     time.sleep(work_ms / 1000)
     emit("END", job_id)
 

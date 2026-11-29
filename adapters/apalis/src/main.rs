@@ -1,3 +1,4 @@
+// CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (apalis: abort() kills the whole worker process)
 //! queue-chaos adapter for apalis 1.2 (Redis and Postgres backends).
 //! Same protocol as the asyncq adapter; see ../../README.md.
 //!
@@ -37,6 +38,14 @@ impl Drop for CancelGuard {
 
 async fn handle(job: ChaosJob) -> Result<(), BoxDynError> {
     emit("START", job.id);
+    if let Some(pe) = std::env::var("CHAOS_POISON_EVERY").ok().and_then(|v| v.parse::<u64>().ok()) {
+        if pe > 1 && (job.id as u64) % pe == pe - 2 {
+            if std::env::var("CHAOS_POISON").as_deref() == Ok("crash") {
+                std::process::abort();
+            }
+            return Err("poison job".into());
+        }
+    }
     let mut guard = CancelGuard(job.id, false);
     tokio::time::sleep(Duration::from_millis(job.work_ms)).await;
     guard.1 = true;

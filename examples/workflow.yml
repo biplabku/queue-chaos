@@ -1,0 +1,20 @@
+name: queue-chaos
+on:
+  pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
+jobs:
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install your queue client and adapter deps
+        run: pip install -r requirements.txt   # whatever your adapter needs
+      - uses: biplabku/queue-chaos@main
+        with:
+          adapter: ./chaos/adapter
+          broker: redis
+          fault: kill
+          seeds: 3
+          duration: 20

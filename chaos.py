@@ -87,6 +87,8 @@ def sh(*cmd, check=True):
 
 
 DISK_MB = 0   # --disk-mb: postgres data dir on a size-limited tmpfs (0 = off)
+SKEW = False  # --skew: broker runs from a libfaketime image (docker/faketime/) so its clock can be shifted
+FAKETIME_IMAGE = {"redis": "qc-redis-faketime:7", "postgres": "qc-postgres-faketime:16"}
 
 
 def start_backend(name, proxied=False):
@@ -102,7 +104,14 @@ def start_backend(name, proxied=False):
         sh("docker", "network", "create", NET)
         net = ["--network", NET]
     disk = ["--tmpfs", f"/var/lib/postgresql/data:rw,size={DISK_MB}m"] if (DISK_MB > 0 and name == "postgres") else []
-    sh("docker", "run", "-d", "--name", cname, *net, *disk, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
+    image = b["image"]
+    if SKEW:
+        if name not in FAKETIME_IMAGE:
+            raise SystemExit("--skew supports only redis and postgres")
+        image = FAKETIME_IMAGE[name]
+    sh("docker", "run", "-d", "--name", cname, *net, *disk, "-p", f"{b['port']}:{b['inner']}", *envs, image)
+    if SKEW:  # file did not exist at process start; libfaketime re-reads it on every call (FAKETIME_NO_CACHE=1)
+        sh("docker", "exec", "-u", "0", cname, "sh", "-c", "echo '+0' > /qc/faketime")
     probe = b.get("probe", ["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
 
     def ready():
@@ -269,6 +278,23 @@ class Run:
                 self.log("BROKER_DOWN", -1, "-", now_ms())
                 sh("docker", "restart", cname)
                 self.log("BROKER_UP", -1, "-", now_ms())
+        elif f in ("clockskew", "clockjump"):
+            if not SKEW:
+                raise RuntimeError("clockskew/clockjump need --skew")
+            def setclock(v):
+                sh("docker", "exec", "-u", "0", cname, "sh", "-c", f"echo '{v}' > /qc/faketime")
+            offs = [int(x) for x in self.a.skew_s.split(",")]
+            if f == "clockskew":
+                off = random.choice(offs)
+                setclock(f"{off:+d}")
+                self.log("CLOCK_SKEW", off, "-", now_ms())
+                time.sleep(self.a.skew_hold_s)
+                setclock("+0")
+                self.log("CLOCK_RESET", -1, "-", now_ms())
+            else:
+                off = abs(random.choice(offs))
+                setclock(f"{off:+d}")
+                self.log("CLOCK_JUMP", off, "-", now_ms())
         elif f == "diskfull":
             if not (DISK_MB > 0 and self.a.backend == "postgres"):
                 raise RuntimeError("diskfull needs --backend postgres and --disk-mb > 0")
@@ -379,7 +405,7 @@ class Run:
             if self.done() and not planned and not self.paused and not self.partitioned:
                 break
             now = time.time()
-            if a.fault != "none":
+            if a.fault not in ("none", "cmdhold"):
                 if planned:
                     # never start a partition while the previous one is still active (overlapping
                     # toxics conflict); it starts as soon as the network heals
@@ -462,7 +488,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
     res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[])
-    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END", "DISK_FULL", "DISK_FREE")]
+    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END", "DISK_FULL", "DISK_FREE", "CLOCK_SKEW", "CLOCK_RESET", "CLOCK_JUMP")]
     worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
     for e in events:
         if e[0] in ("KILL", "EXIT", "PAUSE"):
@@ -512,7 +538,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
-    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "diskfull", "mix"], default="none")
+    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "diskfull", "clockskew", "clockjump", "mix", "cmdhold"], default="none")
+    ap.add_argument("--hold", action="append", default=[], help="cmdhold rule CMD[:ARGPAT]:ms[:prob] (repeatable); see tools/resp_hold.py")
+    ap.add_argument("--discover", action="store_true", help="cmdhold: log per-connection command histogram to <out>/discover-seedN.tsv")
     ap.add_argument("--mix", default="kill,term,pause,broker-restart,partition",
                     help="mix fault: comma-separated fault types to draw from (seeded)")
     ap.add_argument("--disk-mb", type=int, default=0,
@@ -520,6 +548,9 @@ def main():
     ap.add_argument("--diskfull-s", type=float, default=5.0, help="how long the disk stays full")
     ap.add_argument("--disk-margin-mb", type=float, default=float(os.environ.get("QC_DISK_MARGIN_MB", 0)),
                     help="free space left when filling, so rm still works")
+    ap.add_argument("--skew", action="store_true", help="start redis/postgres from the libfaketime image (docker/faketime/)")
+    ap.add_argument("--skew-s", default="30,-30,120", help="clockskew/clockjump offsets in seconds, comma list")
+    ap.add_argument("--skew-hold-s", type=float, default=10.0, help="how long clockskew holds the offset")
     ap.add_argument("--jobs", type=int, default=200)
     ap.add_argument("--work-ms", type=int, default=300)
     ap.add_argument("--long-every", type=int, default=0, help="every Nth job is long (0 = none)")
@@ -544,17 +575,39 @@ def main():
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     random.seed(a.seed)
-    global DISK_MB
+    global DISK_MB, SKEW
+    SKEW = a.skew
     DISK_MB = a.disk_mb
     left = kill_leftover_workers()
     if left:
         print(f"killed {left} leftover worker process group(s) from an earlier run", file=sys.stderr)
     cname, direct_url, worker_url = start_backend(a.backend, proxied=(a.fault in ("partition", "mix")))
+    proxy = None
+    if a.fault == "cmdhold":
+        if a.backend != "redis":
+            sys.exit("cmdhold supports the redis backend only")
+        os.makedirs(a.out, exist_ok=True)
+        hold_log = f"{a.out}/hold-seed{a.seed}-{int(time.time())}.log"
+        pargs = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "resp_hold.py"),
+                 "--listen", str(PROXY_PORT["redis"]), "--upstream", f"127.0.0.1:{BACKENDS['redis']['port']}",
+                 "--log", hold_log, "--seed", str(a.seed)]
+        for h in a.hold:
+            pargs += ["--hold", h]
+        if a.discover:
+            pargs += ["--discover", f"{a.out}/discover-seed{a.seed}.tsv"]
+        proxy = subprocess.Popen(pargs)
+        time.sleep(1.0)
+        worker_url = direct_url.replace(f":{BACKENDS['redis']['port']}", f":{PROXY_PORT['redis']}")
     r = Run(a, worker_url, producer_url=direct_url)
     try:
         r.go(cname)
     finally:
         r.kill_all()
+        if proxy:
+            proxy.terminate(); proxy.wait()
+            for line in open(hold_log):
+                k, conn, cmd, key, ms, ts = line.rstrip("\n").split("\t")
+                r.log("HOLD", f"{cmd} {key} {ms}ms", conn, int(ts))
         broker_state = dump_broker(a.backend, cname)
         sh("docker", "rm", "-f", cname, TOXI_NAME, check=False)
         sh("docker", "network", "rm", NET, check=False)

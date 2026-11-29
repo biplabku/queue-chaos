@@ -24,3 +24,4 @@ adapters/faktory/faktory-adapter
 .claude/
 repros/graphile-restart/adapter-patched/
 repros/graphile-shutdown/ad-*/
+*.egg-info/
