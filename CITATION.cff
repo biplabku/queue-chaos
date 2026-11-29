@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use queue-chaos in research or testing, please cite it as below."
+title: "queue-chaos: fault-injection testing of delivery guarantees in background job queues"
+type: software
+authors:
+  - family-names: Das
+    given-names: Biplab
+    orcid: "https://orcid.org/0009-0004-9828-671X"
+repository-code: "https://github.com/biplabku/queue-chaos"
+license: [MIT, Apache-2.0]
+date-released: "2026-11-29"
+keywords: [job queues, fault injection, chaos testing, delivery guarantees, at-least-once]

@@ -386,7 +386,7 @@ loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behav
   4000 ms). Each STARTed twice and never ENDed: a fault stalled it twice, which exceeds BullMQ's default
   maxStalledCount=1, so BullMQ moved it to `failed` ("job stalled more than allowable limit"; broker dump s7 shows
   `bull:chaos:failed` = 5). Checker TODO: classify "failed by documented stall/retry policy" separately from lost
-  (needs per-queue terminal-state dump). This is the fault-attribution idea in paper/PLAN.md claim 1.
+  (needs per-queue terminal-state dump).
 - **Celery reliable lost 4–7 jobs in 7/20 runs: matches the known kombu partition loss (kombu#2755, fix PR #2831).**
   Lost jobs never START, come in blocks of 3–4 (= concurrency 4) at the head of a batch, and every block's batch
   becomes visible exactly at a PARTITION_END (s7: 11.6 s/30.9 s; s14: 29.6/53.7; s16: 18.6; s3: 5.9). Consistent

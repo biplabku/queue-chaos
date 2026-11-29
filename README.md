@@ -42,5 +42,9 @@ A binary that reads `CHAOS_BACKEND`, `CHAOS_URL`, `CHAOS_STUCK_MS`, `CHAOS_CONCU
 ## Findings
 See [FINDINGS.md](FINDINGS.md) — dated, with retracted results kept visible.
 
+## How to cite
+If queue-chaos helped you find a bug or you use it in a paper, please cite it (GitHub's "Cite this repository"
+button, or `CITATION.cff`). Found a bug with it? Opening an issue here with the upstream link helps me keep track.
+
 ## License
 MIT or Apache-2.0, at your option.
