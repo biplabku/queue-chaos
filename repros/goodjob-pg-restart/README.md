@@ -28,3 +28,21 @@ default advisory job lock strategy the jobs' own advisory locks are also gone. P
 (advisory) even when lock_strategy is skiplocked/hybrid, which is why those strategies are affected too.
 Possible fix: treat a process as inactive only if its advisory lock is gone AND its heartbeat (updated_at) is older
 than EXPIRED_INTERVAL; live processes re-take their lock / refresh on reconnect.
+
+## PR verification (2026-11-29): good_job installed from the PR branch vs main (pr-verify/ adapter copy)
+| Strategy | main | PR branch |
+|---|---|---|
+| skiplocked | 4/4 in 3/3 trials | 0/4 in 3/3 trials |
+| hybrid | 4/4 | 0/4 |
+| advisory | — | 4/4 (not addressed by the PR) |
+
+## Production vs development, main vs #1889 (2026-11-29)
+Earlier runs had RAILS_ENV unset (= development, so advisory_lock_heartbeat was on). Rerun with D=5 so all 4 jobs are
+running when Postgres restarts. Cells = jobs re-run while still running, per trial (3 trials). Files out-mq-* / out-q-*.
+| Strategy | main prod | main dev | #1889 prod | #1889 dev |
+|---|---|---|---|---|
+| skiplocked | 0,0,0 | 1,0,0 | 0,0,0 | 0,0,0 |
+| hybrid | 0,0,0 | 0,0,0 | 0,0,0 | 0,0,0 |
+| advisory (default) | 4,4,4 | 4,4,4 | 4,4,4 | 4,4,4 |
+With D=2 (restart just before the jobs start), main dev skiplocked/hybrid gave 4/4 in 3/3 trials (out-m-*, the earlier
+result); main prod skiplocked/hybrid gave 0/4. So the skiplocked/hybrid case is development-only and timing-dependent.
