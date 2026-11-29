@@ -21,3 +21,5 @@ experiments/historical/work/
 adapters/faktory/faktory-adapter
 .chaos-workers-i*.pids
 *.err
+.claude/
+repros/graphile-restart/adapter-patched/

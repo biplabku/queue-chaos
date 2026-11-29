@@ -1,0 +1,11 @@
+stock s1 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+stock s2 jobs=600 faults=3 completed_once=360 lost=240 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+stock s3 jobs=600 faults=3 completed_once=416 lost=184 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+patched s1 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+patched s2 jobs=600 faults=3 completed_once=444 lost=156 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+patched s3 jobs=600 faults=3 completed_once=310 lost=290 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+patched2 s1 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+patched2 s2 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+patched2 s3 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+patched2 s4 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+patched2 s5 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0

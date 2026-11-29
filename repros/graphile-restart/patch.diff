@@ -1,0 +1,15 @@
+--- a/src/lib.ts
++++ b/src/lib.ts
+@@ RETRYABLE_ERROR_CODES
+   "57P03": { minDelay: 3000, maxDelay: 120_000 }, // cannot_connect_now
++  "57P01": { minDelay: 3000, maxDelay: 120_000 }, // admin_shutdown
+   EHOSTUNREACH: { minDelay: 3000, maxDelay: 120_000 }, // no connection to the server
++  ECONNREFUSED: { minDelay: 3000, maxDelay: 120_000 }, // server restarting
++  ECONNRESET: { minDelay: 3000, maxDelay: 120_000 },
+@@ withRetries
+-        const retryable = RETRYABLE_ERROR_CODES[e.code as string];
++        const retryable =
++          RETRYABLE_ERROR_CODES[e.code as string] ??
++          (/Connection terminated/.test(e.message)
++            ? { minDelay: 3000, maxDelay: 120_000 }
++            : undefined);
