@@ -19,7 +19,7 @@ pause, graceful shutdown/cancellation, broker restart), and checks every job's e
 
 Standard library only. See README.md for the adapter protocol.
 """
-import argparse, json, os, random, signal, subprocess, sys, threading, time
+import socket, argparse, json, os, random, signal, subprocess, sys, threading, time
 from collections import defaultdict
 
 BACKENDS = {
@@ -28,6 +28,12 @@ BACKENDS = {
     "postgres": dict(image="postgres:16", port=5440, inner=5432,
                      env={"POSTGRES_PASSWORD": "chaos", "POSTGRES_DB": "chaos"},
                      url="postgres://postgres:chaos@127.0.0.1:5440/chaos"),
+    "mongo": dict(image="mongo:7.0", port=27440, inner=27017, env={},
+                  url="mongodb://127.0.0.1:27440/chaos",
+                  probe=["mongosh", "--quiet", "--eval", "db.runCommand({ping: 1}).ok"]),
+    # Faktory is itself the job server (no client tools in the image): readiness = TCP connect from the host
+    "faktory": dict(image="contribsys/faktory:1.10.0", port=7440, inner=7419, env={},
+                    url="tcp://127.0.0.1:7440", probe=None),
 }
 CHECKER_VERSION = "0.5"  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
@@ -35,11 +41,22 @@ now_ms = lambda: int(time.time() * 1000)
 # Network partitions go through Toxiproxy: workers -> proxy -> broker; the producer talks to the broker directly.
 TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.9.0"
 TOXI_API = "http://127.0.0.1:8475"
-PROXY_PORT = {"redis": 6395, "postgres": 5445}
+PROXY_PORT = {"redis": 6395, "postgres": 5445, "mongo": 27445, "faktory": 7445}
 NET = "queue-chaos-net"
 # Process groups of every worker ever spawned. A crashed run must never leave workers behind:
 # orphans keep consuming jobs from later runs on the same ports and silently corrupt results.
-PIDFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".chaos-workers.pids")
+# Parallel instances (QC_INSTANCE=N, default 0 = the original names/ports): every port +100*N, every docker name and
+# the worker pidfile get an "-iN" suffix, so N harness copies never share a container, port, proxy or worker.
+INSTANCE = int(os.environ.get("QC_INSTANCE", "0"))
+_OFF, SUFFIX = 100 * INSTANCE, (f"-i{INSTANCE}" if INSTANCE else "")
+for _b in BACKENDS.values():
+    _b["url"] = _b["url"].replace(f":{_b['port']}", f":{_b['port'] + _OFF}")
+    _b["port"] += _OFF
+TOXI_API = f"http://127.0.0.1:{8475 + _OFF}"
+PROXY_PORT = {k: v + _OFF for k, v in PROXY_PORT.items()}
+NET = "queue-chaos-net" + SUFFIX
+TOXI_NAME = "queue-chaos-toxiproxy" + SUFFIX
+PIDFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), f".chaos-workers{SUFFIX}.pids")
 
 
 def kill_leftover_workers():
@@ -73,8 +90,8 @@ def start_backend(name, proxied=False):
     """Start the broker. With proxied=True also start Toxiproxy in front of it; returns
     (container, direct_url, worker_url)."""
     b = BACKENDS[name]
-    cname = f"queue-chaos-{name}"
-    sh("docker", "rm", "-f", cname, "queue-chaos-toxiproxy", check=False)
+    cname = f"queue-chaos-{name}{SUFFIX}"
+    sh("docker", "rm", "-f", cname, TOXI_NAME, check=False)
     envs = sum([["-e", f"{k}={v}"] for k, v in b["env"].items()], [])
     net = []
     if proxied:
@@ -82,15 +99,24 @@ def start_backend(name, proxied=False):
         sh("docker", "network", "create", NET)
         net = ["--network", NET]
     sh("docker", "run", "-d", "--name", cname, *net, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
-    probe = (["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
+    probe = b.get("probe", ["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
+
+    def ready():
+        if probe is None:  # host TCP connect
+            try:
+                socket.create_connection(("127.0.0.1", b["port"]), timeout=1).close()
+                return True
+            except OSError:
+                return False
+        return sh("docker", "exec", cname, *probe, check=False).returncode == 0
     for _ in range(60):
-        if sh("docker", "exec", cname, *probe, check=False).returncode == 0:
+        if ready():
             time.sleep(1 if name == "redis" else 2)
             if not proxied:
                 return cname, b["url"], b["url"]
             pp = PROXY_PORT[name]
-            sh("docker", "run", "-d", "--name", "queue-chaos-toxiproxy", "--network", NET,
-               "-p", "8475:8474", "-p", f"{pp}:{pp}", TOXIPROXY_IMAGE)
+            sh("docker", "run", "-d", "--name", TOXI_NAME, "--network", NET,
+               "-p", f"{8475 + _OFF}:8474", "-p", f"{pp}:{pp}", TOXIPROXY_IMAGE)
             for _ in range(40):
                 try:
                     toxi("POST", "/proxies", {"name": "broker", "listen": f"0.0.0.0:{pp}",
@@ -482,7 +508,7 @@ def main():
     finally:
         r.kill_all()
         broker_state = dump_broker(a.backend, cname)
-        sh("docker", "rm", "-f", cname, "queue-chaos-toxiproxy", check=False)
+        sh("docker", "rm", "-f", cname, TOXI_NAME, check=False)
         sh("docker", "network", "rm", NET, check=False)
     res = analyze(r.events, r.enqueued, r.end_ms, a.stuck_ms)
     os.makedirs(a.out, exist_ok=True)

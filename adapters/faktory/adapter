@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the Faktory adapter (build: go build -o faktory-adapter .).
+DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DIR" && exec "$DIR/faktory-adapter" "$@"

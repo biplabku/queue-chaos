@@ -1,0 +1,1 @@
+{"name":"queue-chaos-agenda","private":true,"type":"module","dependencies":{"@agendajs/mongo-backend":"4.0.5","agenda":"6.2.8","mongodb":"7.9.1"}}

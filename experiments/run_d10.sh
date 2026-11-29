@@ -15,7 +15,9 @@ for spec in "sidekiq|--adapter adapters/sidekiq/adapter|" \
             "dramatiq|--adapter adapters/dramatiq/adapter|" \
             "huey|--adapter adapters/huey/adapter|" \
             "resque|--adapter adapters/resque/adapter|" \
-            "graphile-worker|--adapter adapters/graphile-worker/adapter --backend postgres|"; do
+            "graphile-worker|--adapter adapters/graphile-worker/adapter --backend postgres|" \
+            "arq|--adapter adapters/arq/adapter|" \
+            "faktory|--adapter adapters/faktory/adapter --backend faktory|"; do
   q=${spec%%|*}; rest=${spec#*|}; A=${rest%%|*}; X=${rest#*|}
   W="--workers 3 --concurrency 4"; [ -n "$X" ] && W="$X"
   C="$A --rate 20 --faults 3 $W --stuck-ms 10000 --pause-s 15 --fault-window 30 --drain 150"

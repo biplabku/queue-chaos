@@ -380,3 +380,26 @@ added no detection beyond the gross mutants in this suite.
 
 Invalid first attempt (archived `results-mutants-invalid-esm-only/`): BullMQ has no `exports` map, so Node's ESM import
 loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behaved like the reference.
+
+## Harsh 20-seed bug hunt — triage notes (2026-11-29, in progress)
+- **BullMQ "lost" 1–4 jobs in 7/20 runs: not a bug (documented policy).** All 9 lost ids are long jobs (id ≡ 29 mod 30,
+  4000 ms). Each STARTed twice and never ENDed: a fault stalled it twice, which exceeds BullMQ's default
+  maxStalledCount=1, so BullMQ moved it to `failed` ("job stalled more than allowable limit"; broker dump s7 shows
+  `bull:chaos:failed` = 5). Checker TODO: classify "failed by documented stall/retry policy" separately from lost
+  (needs per-queue terminal-state dump). This is the fault-attribution idea in paper/PLAN.md claim 1.
+- **Celery reliable lost 4–7 jobs in 7/20 runs: matches the known kombu partition loss (kombu#2755, fix PR #2831).**
+  Lost jobs never START, come in blocks of 3–4 (= concurrency 4) at the head of a batch, and every block's batch
+  becomes visible exactly at a PARTITION_END (s7: 11.6 s/30.9 s; s14: 29.6/53.7; s16: 18.6; s3: 5.9). Consistent
+  with messages popped onto a connection that is dead when the partition heals. Next: re-run 3 seeds with the
+  PR #2831 branch (same A/B as before) to confirm the fix covers this mix.
+- apalis (concurrent + unexplained dups): pending solo re-runs.
+
+## Disclosures for the new adapters (non-default settings)
+- Dramatiq: `maintenance_chance=1e6` (heartbeat/requeue maintenance on every poll instead of rare random). Without it
+  recovery of a killed worker's jobs takes much longer than the run's drain window.
+- Solid Queue: runs in `async` supervisor mode; `fork` mode segfaults libpq on macOS (local platform issue).
+- Agenda: default `lockLimit` (0) is what is tested; `CHAOS_AGENDA_LOCKLIMIT=concurrency` is the control (agenda#1824).
+- arq: `job_timeout = CHAOS_STUCK_MS`; no `in_progress_timeout` override (it created artificial duplicates).
+- Resque: a ppid watcher kills forked workers when the parent is SIGKILLed (models a host crash).
+- Huey and Resque are at-most-once by design; Graphile Worker holds a 4 h lock (killed jobs recover after 4 h, outside
+  the run window); Faktory re-delivers after its reservation timeout (~105 s observed).
