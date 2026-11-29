@@ -1,0 +1,6 @@
+default t2: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4
+default t3: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4
+default t4: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4
+fixed t2: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0
+fixed t3: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0
+fixed t4: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0
