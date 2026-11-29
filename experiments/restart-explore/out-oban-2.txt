@@ -1,0 +1,76 @@
+
+21:18:31.043 [error] Could not create schema migrations table. This error usually happens due to the following:
+
+  * The database does not exist
+  * The "schema_migrations" table, which Ecto uses for managing
+    migrations, was defined by another library
+  * There is a deadlock while migrating (such as using concurrent
+    indexes with a migration_lock)
+
+To fix the first issue, run "mix ecto.create" for the desired MIX_ENV.
+
+To address the second, you can run "mix ecto.drop" followed by
+"mix ecto.create", both for the desired MIX_ENV. Alternatively you may
+configure Ecto to use another table and/or repository for managing
+migrations:
+
+    config :oban_chaos, ObanChaos.Repo,
+      migration_source: "some_other_table_for_schema_migrations",
+      migration_repo: AnotherRepoForSchemaMigrations
+
+The full error report is shown below.
+
+START 0 w1 1795929517058
+START 1 w1 1795929517058
+START 2 w1 1795929517058
+START 3 w1 1795929517058
+RESTART 1795929517074
+
+21:18:37.102 [error] #PID<0.176.0> (Oban.Notifiers.Postgres) failed to connect to Postgres: ** (Postgrex.Error) FATAL 57P03 (cannot_connect_now) the database system is shutting down
+
+21:18:37.102 [error] #PID<0.178.0> (Oban.Notifiers.Postgres) failed to connect to Postgres: ** (Postgrex.Error) FATAL 57P03 (cannot_connect_now) the database system is shutting down
+
+21:18:37.182 [error] Postgrex.Protocol (#PID<0.160.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.185 [error] Postgrex.Protocol (#PID<0.161.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.204 [error] Postgrex.Protocol (#PID<0.167.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.204 [error] Postgrex.Protocol (#PID<0.164.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+UP 1795929517309
+
+21:18:37.679 [error] Postgrex.Protocol (#PID<0.166.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.728 [error] Postgrex.Protocol (#PID<0.168.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.746 [error] Postgrex.Protocol (#PID<0.165.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:37.750 [error] Postgrex.Protocol (#PID<0.162.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.651 [error] Postgrex.Protocol (#PID<0.167.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.694 [error] Postgrex.Protocol (#PID<0.163.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.730 [error] Postgrex.Protocol (#PID<0.166.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.815 [error] Postgrex.Protocol (#PID<0.160.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.986 [error] Postgrex.Protocol (#PID<0.164.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.986 [error] Postgrex.Protocol (#PID<0.165.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.986 [error] Postgrex.Protocol (#PID<0.162.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.986 [error] Postgrex.Protocol (#PID<0.169.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.988 [error] Postgrex.Protocol (#PID<0.163.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.988 [error] Postgrex.Protocol (#PID<0.169.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.988 [error] Postgrex.Protocol (#PID<0.168.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+
+21:18:38.988 [error] Postgrex.Protocol (#PID<0.161.0> ({Postgrex.Protocol, "chaos"})) disconnected: ** (Postgrex.Error) FATAL 57P01 (admin_shutdown) terminating connection due to administrator command
+END 0 w1 1795929521059
+END 1 w1 1795929521059
+END 2 w1 1795929521059
+END 3 w1 1795929521059

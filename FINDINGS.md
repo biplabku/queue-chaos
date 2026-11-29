@@ -399,6 +399,15 @@ loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behav
   advisory lock is dropped when the DB session dies, so the job looks unlocked and is re-claimed while the original
   process still executes it. River/Oban (row leases) show no concurrent runs under the same faults. Before reporting:
   check GoodJob docs/issues for this as documented behaviour, re-run alone, minimal repro (one long job + pg restart).
+- **Solid Queue 1.7.2 (async supervisor): long jobs re-run concurrently after a Postgres restart — REPRODUCED standalone (repros/solidqueue-async-release): 4/5 trials, 15 s overlap, perfectly correlated with FinalizationError.**
+  Restart-only runs (results-restart/, 10 restarts, 3 seeds): concurrent = 7/5/2. Every overlap is a long job still
+  running on worker A while worker B starts it ~1.2 s after BROKER_UP; workers log
+  `FinalizationError: Failed to finalize claim`. Source path: a job finishing during the outage cannot record its
+  result → ClaimedExecution raises FinalizationError (UnrecoverableError) → worker `request_termination` → after
+  shutdown_timeout the worker deregisters → `release_all_claimed_executions` releases claims of jobs its pool threads
+  are still running → re-run elsewhere. Repro: 1 long job + 400 × 50 ms jobs on one async worker, one Postgres restart. Caveat: async mode only so far (fork mode crashes on macOS);
+  in fork mode the process exits and kills the threads, so this may be async-specific.
+- Oban: restart-only runs 0 concurrent in 3 seeds → its 6 post-restart overlaps in the harsh mix need mixed faults; lower priority.
 - arq/asynq/dramatiq: isolated 1–2 lost or concurrent in a few seeds; triage after GoodJob.
 - **D11 follow-up: M12 (stall-limit off-by-one) now detected** under kill s2–s4 (lost 5/12/12 vs REF 0/0/0).
   M01 stays undetected under long jobs s2–s3 (equivalent mutant: extendLock removes the job from the stalled set).
