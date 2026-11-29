@@ -1,4 +1,5 @@
 """queue-chaos adapter for arq 0.28.0 (Redis). Protocol: see ../../README.md.
+CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test); CHAOS_JOB=block: time.sleep in the async handler.
 
 CHAOS_STUCK_MS -> job_timeout (seconds, min 1). arq has no lease refresh: when a worker picks a job it sets
   `arq:in-progress:<id>` for job_timeout + 10 s (arq default margin, left unchanged), and other workers skip the job while
@@ -30,7 +31,15 @@ def emit(kind, job_id):
 async def chaos(ctx, job_id, work_ms):
     emit("START", job_id)
     try:
-        await asyncio.sleep(work_ms / 1000)
+        _m = os.environ.get("CHAOS_JOB")
+        if _m == "cpu":
+            _t = time.monotonic(); _x = 0
+            while time.monotonic() - _t < work_ms / 1000:
+                _x = (_x * 31 + 7) % 1000003
+        elif _m == "block":
+            time.sleep(work_ms / 1000)
+        else:
+            await asyncio.sleep(work_ms / 1000)
     except asyncio.CancelledError:
         emit("CANCEL", job_id)
         raise

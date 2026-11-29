@@ -1,3 +1,4 @@
+# CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test)
 # Job class + Redis config, loaded by both the client (enqueue) and the Sidekiq server (-r).
 require "sidekiq"
 
@@ -16,7 +17,12 @@ class ChaosJob
   def perform(id, work_ms)
     emit("START", id)
     begin
-      sleep(work_ms / 1000.0)
+      if ENV["CHAOS_JOB"] == "cpu"
+        t = Process.clock_gettime(Process::CLOCK_MONOTONIC); x = 0
+        x = (x * 31 + 7) % 1000003 while Process.clock_gettime(Process::CLOCK_MONOTONIC) - t < work_ms / 1000.0
+      else
+        sleep(work_ms / 1000.0)
+      end
     rescue Sidekiq::Shutdown
       emit("CANCEL", id)
       raise

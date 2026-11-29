@@ -408,6 +408,14 @@ loads `dist/cjs`; the first build patched only `dist/esm`, and all mutants behav
   are still running → re-run elsewhere. Repro: 1 long job + 400 × 50 ms jobs on one async worker, one Postgres restart. Caveat: async mode only so far (fork mode crashes on macOS);
   in fork mode the process exits and kills the threads, so this may be async-specific.
 - Oban: restart-only runs 0 concurrent in 3 seeds → its 6 post-restart overlaps in the harsh mix need mixed faults; lower priority.
+- **arq, asynq: "concurrent" = 0–100 ms overlap at a TERM-deadline CANCEL** (job requeued at the deadline while the
+  handler is still unwinding). Design behaviour; checker TODO: treat CANCEL as end-of-run with a small tolerance.
+- **apalis-pg**: overlaps only around PAUSE/RESUME of the first worker (lease expiry while paused): design.
+- **apalis-redis**: 1 overlap + 5 dup_unexplained with no fault on the first worker. Likely our setting: worker is
+  orphaned after 2 missed heartbeats of STUCK/2 = 3 s; with 3 harness instances sharing CPU a live worker can miss
+  them (same class as the 2 s-window artifact noted above). Kill-only confirmation (results-killonly/, 3 seeds): 0 unexplained, 0 concurrent; dup_complete 19/31/38 explained (acks lost on kill) → not a bug.
+- **Dramatiq s8**: 3 jobs re-run ~10 s after completing on a live worker, right after another worker was killed.
+  Kill-only confirmation (3 seeds): 0 lost, 0 dup, 0 concurrent → the s8 re-runs need the mixed faults/CPU contention; not reproduced, not reported.
 - arq/asynq/dramatiq: isolated 1–2 lost or concurrent in a few seeds; triage after GoodJob.
 - **D11 follow-up: M12 (stall-limit off-by-one) now detected** under kill s2–s4 (lost 5/12/12 vs REF 0/0/0).
   M01 stays undetected under long jobs s2–s3 (equivalent mutant: extendLock removes the job from the stalled set).

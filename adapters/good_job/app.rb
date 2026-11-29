@@ -1,3 +1,4 @@
+# CHAOS_JOB=cpu: busy-loop instead of sleep (slow-consumer test)
 # Single-file Rails app hosting GoodJob for the queue-chaos adapter (no generator, no config dir).
 require "rails"
 require "active_record/railtie"
@@ -33,7 +34,12 @@ class ChaosJob < ActiveJob::Base
   retry_on StandardError, wait: 1.second, attempts: 25
   def perform(id, ms)
     emit("START", id)
-    sleep(ms / 1000.0)
+    if ENV["CHAOS_JOB"] == "cpu"
+      t = Process.clock_gettime(Process::CLOCK_MONOTONIC); x = 0
+      x = (x * 31 + 7) % 1000003 while Process.clock_gettime(Process::CLOCK_MONOTONIC) - t < ms / 1000.0
+    else
+      sleep(ms / 1000.0)
+    end
     emit("END", id)
   end
 end

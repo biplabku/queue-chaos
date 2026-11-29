@@ -86,6 +86,9 @@ def sh(*cmd, check=True):
     return subprocess.run(cmd, check=check, capture_output=True, text=True)
 
 
+DISK_MB = 0   # --disk-mb: postgres data dir on a size-limited tmpfs (0 = off)
+
+
 def start_backend(name, proxied=False):
     """Start the broker. With proxied=True also start Toxiproxy in front of it; returns
     (container, direct_url, worker_url)."""
@@ -98,7 +101,8 @@ def start_backend(name, proxied=False):
         sh("docker", "network", "rm", NET, check=False)
         sh("docker", "network", "create", NET)
         net = ["--network", NET]
-    sh("docker", "run", "-d", "--name", cname, *net, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
+    disk = ["--tmpfs", f"/var/lib/postgresql/data:rw,size={DISK_MB}m"] if (DISK_MB > 0 and name == "postgres") else []
+    sh("docker", "run", "-d", "--name", cname, *net, *disk, "-p", f"{b['port']}:{b['inner']}", *envs, b["image"])
     probe = b.get("probe", ["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
 
     def ready():
@@ -265,6 +269,30 @@ class Run:
                 self.log("BROKER_DOWN", -1, "-", now_ms())
                 sh("docker", "restart", cname)
                 self.log("BROKER_UP", -1, "-", now_ms())
+        elif f == "diskfull":
+            if not (DISK_MB > 0 and self.a.backend == "postgres"):
+                raise RuntimeError("diskfull needs --backend postgres and --disk-mb > 0")
+            pgd = "/var/lib/postgresql/data"
+            margin = int(self.a.disk_margin_mb * 1024 * 1024)
+            fill = (f"free=$(df -P -B1 {pgd} | awk 'NR==2{{print $4}}'); n=$((free-{margin})); "
+                    f"[ $n -gt 0 ] || exit 0; "
+                    f"fallocate -l $n {pgd}/qc_fill || dd if=/dev/zero of={pgd}/qc_fill bs=1M count=$((n/1048576)) 2>/dev/null; true")
+            sh("docker", "exec", cname, "sh", "-c", fill, check=False)
+            self.log("DISK_FULL", -1, "-", now_ms())
+            time.sleep(self.a.diskfull_s)
+            sh("docker", "exec", cname, "rm", "-f", f"{pgd}/qc_fill", check=False)
+            self.log("DISK_FREE", -1, "-", now_ms())
+            # Postgres may have crashed/restarted on WAL ENOSPC; wait until it accepts connections again
+            ok = False
+            for _ in range(120):
+                if sh("docker", "exec", cname, "pg_isready", "-U", "postgres", check=False).returncode == 0:
+                    ok = True; break
+                time.sleep(0.5)
+            if not ok:
+                print("diskfull: postgres not ready 60s after DISK_FREE", file=sys.stderr)
+            else:
+                st = sh("docker", "inspect", "-f", "{{.RestartCount}} {{.State.StartedAt}}", cname, check=False).stdout.strip()
+                print(f"diskfull: postgres ready again ({st})", file=sys.stderr)
         self.faults_injected += 1
 
     def safe_inject(self, cname):
@@ -321,8 +349,18 @@ class Run:
         a = self.a
         n_long = a.jobs // a.long_every if a.long_every else 0
         split = a.jobs - n_long
-        enq = lambda *x: subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.penv, check=True,
-                                        stdout=subprocess.DEVNULL)
+        def enq(*x):
+            # A real producer retries a failed enqueue (e.g. disk full). The failed call may have inserted part of
+            # its range, so the retry can create a second copy of those ids: logged as ENQ_RETRY lo hi so the
+            # checker treats duplicates of those ids as explained. Without failures this is the old behaviour.
+            for attempt in range(120):
+                try:
+                    return subprocess.run([a.adapter, "enqueue", *map(str, x)], env=self.penv, check=True,
+                                          stdout=subprocess.DEVNULL)
+                except subprocess.CalledProcessError:
+                    self.log("ENQ_RETRY", x[0], str(x[1]), now_ms())
+                    time.sleep(1)
+            raise RuntimeError(f"enqueue {x} failed 120 times")
         if a.rate:
             self.enqueued, self.producing = 0, True
         else:
@@ -424,7 +462,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
     res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[])
-    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END")]
+    broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END", "DISK_FULL", "DISK_FREE")]
     worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
     for e in events:
         if e[0] in ("KILL", "EXIT", "PAUSE"):
@@ -444,6 +482,9 @@ def analyze(events, jobs, end_ms, stuck_ms):
         # either execution ran a stale claim: its worker froze past the lease just before it started
         return any(p1 - p0 > stuck_ms and x[1] - stuck_ms <= p1 <= x[1]
                    for x in (first, second) for p0, p1 in wpauses(x[0]))
+    retried = set()   # ids whose enqueue was retried after a failure: a second copy is explained
+    for e in events:
+        if e[0] == "ENQ_RETRY": retried.update(range(int(e[1]), int(e[2])))
     for j in range(jobs):
         xs = execs.get(j, [])
         ends = sum(1 for x in xs if x[2] is not None)
@@ -452,7 +493,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
         else:
             res["dup_complete"].append(j)
             done = sorted((x for x in xs if x[2] is not None), key=lambda x: x[1])
-            if not all(explained(done[i], done[i + 1]) for i in range(len(done) - 1)):
+            if j not in retried and not all(explained(done[i], done[i + 1]) for i in range(len(done) - 1)):
                 res["dup_unexplained"].append(j)
         if any(x[2] is None and x[0] in killed for x in xs) and len(xs) > 1:
             res["redelivered"].append(j)
@@ -462,7 +503,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
                  if iv[i][0] < iv[k][1] and iv[k][0] < iv[i][1]]
         bug = [(i, k) for i, k in pairs
                if not (paused_past_lease(xs[i], xs[k][1]) or paused_past_lease(xs[k], xs[i][1]))]
-        if bug: res["concurrent"].append(j)
+        if bug and j not in retried: res["concurrent"].append(j)
         elif pairs: res["lease_overlap"].append(j)
     return res
 
@@ -471,9 +512,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
-    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "mix"], default="none")
+    ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "diskfull", "mix"], default="none")
     ap.add_argument("--mix", default="kill,term,pause,broker-restart,partition",
                     help="mix fault: comma-separated fault types to draw from (seeded)")
+    ap.add_argument("--disk-mb", type=int, default=0,
+                    help="postgres only: data dir on a tmpfs of this many MB (0 = off); needed for --fault diskfull")
+    ap.add_argument("--diskfull-s", type=float, default=5.0, help="how long the disk stays full")
+    ap.add_argument("--disk-margin-mb", type=float, default=float(os.environ.get("QC_DISK_MARGIN_MB", 0)),
+                    help="free space left when filling, so rm still works")
     ap.add_argument("--jobs", type=int, default=200)
     ap.add_argument("--work-ms", type=int, default=300)
     ap.add_argument("--long-every", type=int, default=0, help="every Nth job is long (0 = none)")
@@ -498,6 +544,8 @@ def main():
     ap.add_argument("--out", default="results")
     a = ap.parse_args()
     random.seed(a.seed)
+    global DISK_MB
+    DISK_MB = a.disk_mb
     left = kill_leftover_workers()
     if left:
         print(f"killed {left} leftover worker process group(s) from an earlier run", file=sys.stderr)
