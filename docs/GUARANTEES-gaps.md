@@ -8,9 +8,12 @@
 - Seeds: d10 cells are 3 seeds (term 2 per grace value); poison 3 seeds, crash variant only (no raise).
 - bullmq, celery, apalis cells come from the v0.3/v0.5 tables in FINDINGS.md (different workload sizes, pre-fix
   checker for some; BullMQ version not recorded).
-- Still untriaged (7 cells): celery default broker-restart loss 0.4%; celery reliable term concurrency (4-8 per run,
-  3 runs on 5.4.0); arq pause loss (28 of 1800, 3/3 runs); apalis-redis and apalis-pg poison never-started jobs;
-  pg-boss and good_job disk-full unexplained dups (good_job run in development mode, re-run in production first).
+- Triage complete (2026-11-29): no [untriaged] cells left. Checker limitations found while triaging, to fix in a
+  later checker version (results are never pooled across versions): (1) a run with no END counts as alive until its
+  worker's EXIT is logged, so a redelivery that starts just before the EXIT is flagged concurrent (celery reliable term);
+  (2) disk-full windows are not yet an explanation for dup_unexplained (pg-boss, good_job). Drain must exceed each
+  queue's recovery interval (kombu restore sweep ~100 s; celery default restart looked lossy at 60 s).
+- Design question, not a bug: apalis orphan recovery re-enqueues a crashing job with no attempt limit (crash loop).
 - Mixed-fault good_job runs (results-harsh/good_job) were in development mode; do not cite them.
 
 ## Candidate upstream doc PRs

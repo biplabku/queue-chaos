@@ -8,5 +8,6 @@ authors:
     orcid: "https://orcid.org/0009-0004-9828-671X"
 repository-code: "https://github.com/biplabku/queue-chaos"
 license: [MIT, Apache-2.0]
+version: "1.0.0"
 date-released: "2026-11-29"
 keywords: [job queues, fault injection, chaos testing, delivery guarantees, at-least-once]

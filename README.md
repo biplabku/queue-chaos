@@ -122,7 +122,7 @@ What each of these does under each fault: **[docs/GUARANTEES.md](docs/GUARANTEES
 ## Use it in CI
 
 ```yaml
-- uses: biplabku/queue-chaos@v1.0.0rc1
+- uses: biplabku/queue-chaos@v1.0.0
   with:
     adapter: ./chaos/adapter
     broker: redis

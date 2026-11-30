@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -r requirements.txt
-      - uses: biplabku/queue-chaos@v1.0.0rc1
+      - uses: biplabku/queue-chaos@v1.0.0
         with:
           adapter: ./chaos/adapter
           broker: redis
