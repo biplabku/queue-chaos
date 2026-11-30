@@ -19,7 +19,7 @@ pause, graceful shutdown/cancellation, broker restart), and checks every job's e
 
 Standard library only. See README.md for the adapter protocol.
 """
-import socket, argparse, json, os, random, signal, subprocess, sys, threading, time
+import socket, argparse, json, os, random, re, signal, subprocess, sys, threading, time
 from collections import defaultdict
 
 BACKENDS = {
@@ -35,7 +35,8 @@ BACKENDS = {
     "faktory": dict(image="contribsys/faktory:1.10.0", port=7440, inner=7419, env={},
                     url="tcp://127.0.0.1:7440", probe=None),
 }
-CHECKER_VERSION = "0.5"  # bump whenever classification logic changes; report.py never pools versions
+CHECKER_VERSION = "0.5"
+LATE_MS = 30_000  # a job whose first START comes this long after the last fault ended counts as a late start  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
 
 # Network partitions go through Toxiproxy: workers -> proxy -> broker; the producer talks to the broker directly.
@@ -171,6 +172,7 @@ class Run:
         self.faults_injected = 0
         self.all_pids = []
         self.paused = set()
+        self.phase_wait, self.phase_hit = None, None   # --phase: armed trigger and the slot it hit
         self.procs = {}          # slot -> (wid, Popen)
         self.exits = []          # (wid, returncode, ms, stderr tail) for workers that exited on their own
         self.incarnation = defaultdict(int)
@@ -216,6 +218,35 @@ class Run:
             parts = line.split()
             if len(parts) == 4 and parts[0] in ("START", "END", "CANCEL"):
                 self.log(parts[0], int(parts[1]), parts[2], int(parts[3]))
+                if self.phase_wait is not None and parts[0] == self.a.phase.upper():
+                    self.phase_trigger(parts[2])
+
+    def phase_trigger(self, wid):
+        # --phase: the first matching START/END from a running, unpaused worker fires the armed fault on it
+        with self.lock:
+            ev = self.phase_wait
+            if ev is None or ev.is_set():
+                return
+            for slot, (w, _) in self.procs.items():
+                if w == wid and slot not in self.paused:
+                    self.phase_hit = slot
+                    ev.set()
+                    return
+
+    def wait_phase(self):
+        """Arm a phase trigger and wait for it; returns the worker slot that hit it, or None on timeout."""
+        ev = threading.Event()
+        with self.lock:
+            self.phase_wait, self.phase_hit = ev, None
+        ev.wait(self.a.phase_timeout_s)
+        with self.lock:
+            hit, self.phase_wait = self.phase_hit, None
+        if hit is None:
+            self.log("PHASE_TIMEOUT", -1, "-", now_ms())
+            return None
+        if self.a.phase_delay_ms:
+            time.sleep(self.a.phase_delay_ms / 1000)
+        return hit
 
     def inject(self, cname):
         free = [i for i in range(self.a.workers) if i not in self.paused] or list(range(self.a.workers))
@@ -228,6 +259,12 @@ class Run:
             # partitions at once (overlapping toxics conflict).
             kinds = [k for k in self.a.mix.split(",") if not (k == "partition" and self.partitioned)]
             f = random.choice(kinds)
+        if self.a.phase and f in ("kill", "term", "pause"):
+            hit = self.wait_phase()
+            if hit is not None:
+                slot = hit
+                wid, p = self.procs[slot]
+                self.log("PHASE_HIT", -1, wid, now_ms())
         if f == "kill":
             sig(p, signal.SIGKILL); p.wait()
             self.log("KILL", -1, wid, now_ms())
@@ -423,6 +460,29 @@ class Run:
         self.end_ms = now_ms()
 
 
+def recovery_summary(res):
+    rec = sorted(res.get("recovery_ms", []))
+    out = f" recov_p50_ms={rec[len(rec) // 2]} recov_max_ms={rec[-1]}" if rec else ""
+    late = res.get("late_start", [])
+    if late:
+        out += f" late_starts={len(late)} late_max_s={max(d for _, d in late) / 1000:.0f}"
+    return out
+
+
+def leftover_keys(broker_state, n=4):
+    """Non-empty queue-looking keys/tables left in the broker (where lost jobs may be stranded)."""
+    skip = ("binding", "pidbox", "heartbeat", "stat", "schema", "migration", "lock", "finished", "complete",
+            "succeeded", "result", "processed", "worker")
+    perjob = re.compile(r"[0-9a-f]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-")   # per-job keys (ids, uuids) are noise here
+    rows = []
+    for line in broker_state:
+        parts = line.split("\t")
+        if (len(parts) >= 2 and parts[-1].isdigit() and int(parts[-1]) > 0
+                and not any(k in parts[0].lower() for k in skip) and not perjob.search(parts[0])):
+            rows.append((int(parts[-1]), parts[0]))
+    return [f"{k}={c}" for c, k in sorted(rows, reverse=True)[:n]]
+
+
 def dump_broker(backend, cname):
     """Key/table sizes at the end of the run, so leftover jobs can be located."""
     out = []
@@ -487,7 +547,8 @@ def analyze(events, jobs, end_ms, stuck_ms):
             for x in reversed(execs[job]):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
-    res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[])
+    res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[],
+               recovery_ms=[], late_start=[])
     broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END", "DISK_FULL", "DISK_FREE", "CLOCK_SKEW", "CLOCK_RESET", "CLOCK_JUMP")]
     worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
     for e in events:
@@ -531,6 +592,19 @@ def analyze(events, jobs, end_ms, stuck_ms):
                if not (paused_past_lease(xs[i], xs[k][1]) or paused_past_lease(xs[k], xs[i][1]))]
         if bug and j not in retried: res["concurrent"].append(j)
         elif pairs: res["lease_overlap"].append(j)
+        # recovery time: worker of an unfinished run died -> next START of the same job
+        for a_, b_ in zip(xs, xs[1:]):
+            if a_[2] is None and a_[0] in killed and b_[1] >= killed[a_[0]]:
+                res["recovery_ms"].append(b_[1] - killed[a_[0]])
+    # late starts: first START more than LATE_MS after the last fault ended (stranded, then recovered late)
+    marks = [e[3] for e in events if e[0] in ("KILL", "TERM", "PAUSE", "RESUME", "BROKER_UP", "PARTITION_END",
+                                              "DISK_FREE", "CLOCK_RESET", "CLOCK_JUMP")]
+    if marks:
+        last = max(marks)
+        for j in range(jobs):
+            xs = execs.get(j, [])
+            if xs and xs[0][1] - last > LATE_MS:
+                res["late_start"].append([j, xs[0][1] - last])
     return res
 
 
@@ -540,6 +614,11 @@ def main():
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
     ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "diskfull", "clockskew", "clockjump", "mix", "cmdhold"], default="none")
     ap.add_argument("--hold", action="append", default=[], help="cmdhold rule CMD[:ARGPAT]:ms[:prob] (repeatable); see tools/resp_hold.py")
+    ap.add_argument("--phase", choices=["", "start", "end"], default="",
+                    help="kill/term/pause fire on the worker that just printed the next START (mid-job) or END "
+                         "(handler done, ack/finalize not yet written) instead of a random worker")
+    ap.add_argument("--phase-delay-ms", type=int, default=0, help="--phase: wait this long after the event before the fault")
+    ap.add_argument("--phase-timeout-s", type=float, default=5.0, help="--phase: fall back to a random worker after this")
     ap.add_argument("--discover", action="store_true", help="cmdhold: log per-connection command histogram to <out>/discover-seedN.tsv")
     ap.add_argument("--mix", default="kill,term,pause,broker-restart,partition",
                     help="mix fault: comma-separated fault types to draw from (seeded)")
@@ -631,7 +710,12 @@ def main():
     print(f"{tag}: jobs={r.enqueued} faults={r.faults_injected} completed_once={res['completed_once']} lost={len(res['lost'])} "
           f"dup_complete={len(res['dup_complete'])} dup_unexplained={len(res['dup_unexplained'])} concurrent={len(res['concurrent'])} "
           f"lease_overlap={len(res['lease_overlap'])} "
-          f"redelivered={len(res['redelivered'])} worker_exits={len(r.exits)}")
+          f"redelivered={len(res['redelivered'])} worker_exits={len(r.exits)}"
+          f"{recovery_summary(res)}")
+    if res["lost"]:
+        left = leftover_keys(broker_state)
+        if left:
+            print("  broker still holds: " + " ".join(left))
     for wid, rc, _, tail in r.exits[:2]:
         print(f"  exit {wid} rc={rc}: {tail.splitlines()[-1] if tail else ''}")
     return 1 if res["lost"] or res["concurrent"] else 0

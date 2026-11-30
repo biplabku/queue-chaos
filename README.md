@@ -76,6 +76,10 @@ More recipes: **[docs/EXAMPLES.md](docs/EXAMPLES.md)**. Writing an adapter for y
 | `cmdhold` | delay chosen Redis commands through a RESP proxy | `--hold 'BRPOP:3000'`, `--discover` |
 | `mix` | random mix of the above, seeded | `--mix kill,pause,broker-restart` |
 
+Add `--phase start` or `--phase end` to `kill`, `term` or `pause` to fire each fault on the worker that just printed
+the next `START` (mid-job) or `END` (handler done, ack not written yet) instead of a random worker. That's where
+lost acks and unfinished shutdown writes hide.
+
 Poison jobs (a job that crashes its worker every time) are switched on in the adapter with
 `CHAOS_POISON_EVERY=50 CHAOS_POISON=crash`.
 
@@ -114,6 +118,10 @@ rule: a run without `END` counts as running until its worker's `KILL`/`EXIT` is 
 `concurrent` vs `lease_overlap`: two runs of a job overlap in time (a run lasts from `START` to `END`, or to its
 worker's kill/exit, or to the end of the run). If one of the workers was paused or partitioned for longer than the
 lease, the overlap is `lease_overlap` (expected for lease-based queues). Otherwise it is `concurrent`, which fails the run.
+
+Also reported: `recov_p50_ms` / `recov_max_ms` (time from a worker's death to the next start of its unfinished job),
+`late_starts` (jobs whose first start came more than 30 s after the last fault, i.e. stranded and picked up late),
+and when jobs are lost, the non-empty broker keys where they may be stranded.
 
 Each run writes `<out>/<tag>.events.tsv` (raw timeline) and `<out>/<tag>.json` (config + verdict).
 

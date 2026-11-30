@@ -70,6 +70,22 @@ queue-chaos --adapter $A --backend redis --fault cmdhold --discover --seed 1
 queue-chaos --adapter $A --backend redis --fault mix --mix kill,pause,broker-restart,partition --seed 7
 ```
 
+### Phase-triggered faults
+
+```bash
+# kill the worker 0-2 ms after a job prints END: the handler finished, the ack/finalize hasn't been written
+queue-chaos --adapter $A --backend redis --fault kill --phase end --faults 3 --seed 1
+
+# freeze the worker right after END for longer than the lease: its late ack races the re-run elsewhere
+queue-chaos --adapter $A --backend redis --fault pause --phase end --pause-s 15 --stuck-ms 10000 --seed 1
+
+# deploy while a job has just started: SIGTERM right after START, 1 s grace
+queue-chaos --adapter $A --backend redis --fault term --phase start --grace-s 1 --long-every 4 --long-ms 8000 --seed 1
+```
+
+`--phase-delay-ms 50` shifts the fault a little later. If no matching event arrives within `--phase-timeout-s`
+(5 s), the fault falls back to a random worker and the timeline gets a `PHASE_TIMEOUT` marker.
+
 Same `--seed`, same fault schedule. Run seeds `1..N` to get a rate, not a single anecdote.
 
 ## Realistic load
