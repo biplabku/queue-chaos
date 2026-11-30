@@ -1,0 +1,29 @@
+name: selftest
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  rq-kill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Adapter venv (rq)
+        run: |
+          python3 -m venv adapters/rq/.venv
+          adapters/rq/.venv/bin/pip install rq==3.0.1 redis==8.2.0
+      - uses: ./
+        with:
+          adapter: ./adapters/rq/adapter
+          broker: redis
+          fault: kill
+          seeds: 2
+          duration: 20
+          source: .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: queue-chaos-results
+          path: queue-chaos-results/
