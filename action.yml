@@ -1,5 +1,8 @@
 name: queue-chaos
 description: Run queue-chaos fault injection against your job queue adapter and fail on lost or duplicate execution.
+branding:
+  icon: zap
+  color: red
 inputs:
   adapter:
     description: Path to your adapter executable (see docs/QUICKSTART.md)
