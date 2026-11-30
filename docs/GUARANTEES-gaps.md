@@ -11,7 +11,8 @@
 - Triage complete (2026-11-29): no [untriaged] cells left. Checker limitations found while triaging, to fix in a
   later checker version (results are never pooled across versions): (1) a run with no END counts as alive until its
   worker's EXIT is logged, so a redelivery that starts just before the EXIT is flagged concurrent (celery reliable term);
-  (2) disk-full windows are not yet an explanation for dup_unexplained (pg-boss, good_job). Drain must exceed each
+  (2) broker events explain a duplicate only at their timestamps, so two runs inside one disk-full window
+  show as dup_unexplained (pg-boss, good_job). Drain must exceed each
   queue's recovery interval (kombu restore sweep ~100 s; celery default restart looked lossy at 60 s).
 - Design question, not a bug: apalis orphan recovery re-enqueues a crashing job with no attempt limit (crash loop).
 - Mixed-fault good_job runs (results-harsh/good_job) were in development mode; do not cite them.

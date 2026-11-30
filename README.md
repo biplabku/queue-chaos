@@ -90,6 +90,31 @@ Poison jobs (a job that crashes its worker every time) are switched on in the ad
 | `lease_overlap` | overlap because a paused worker outlived its lease | ℹ️ inherent to leases |
 | `redelivered` | re-run after its worker was killed | ✅ expected |
 
+### How duplicates are classified
+
+Every completed run of a job is one `START` ... `END` pair in the event log. A job with two or more `END`s is a
+`dup_complete`. Under at-least-once delivery that's allowed, so on its own it never fails a run.
+
+A duplicate is **explained** (stays only in `dup_complete`) when, for each pair of consecutive completed runs, at least
+one of these happened between the first run's `START` and the second run's `START`:
+
+- the first run's worker was killed, exited or paused (its ack may never have reached the broker);
+- a broker-side event: restart, partition start/end, disk full/free, clock skew/jump;
+- the second run's worker was paused in that window or within one lease (`--stuck-ms`) before it (it ran a stale claim);
+- either run's worker came out of a pause longer than the lease just before that run started.
+
+Jobs whose enqueue was retried by the harness (`ENQ_RETRY`) are excluded, since a second copy really exists.
+If none of these applies, the job is also a **`dup_unexplained`**: something ran it twice and the harness can't point
+at a fault. Treat it as a lead and read the timeline (`awk -F'\t' '$2 == <id> || $2 == -1' <tag>.events.tsv`).
+
+Known limits: broker events count only at the moment they happen. A job whose two runs both fall inside one
+disk-full window shows as unexplained even though the failed completion write explains it. Overlap uses the same
+rule: a run without `END` counts as running until its worker's `KILL`/`EXIT` is logged.
+
+`concurrent` vs `lease_overlap`: two runs of a job overlap in time (a run lasts from `START` to `END`, or to its
+worker's kill/exit, or to the end of the run). If one of the workers was paused or partitioned for longer than the
+lease, the overlap is `lease_overlap` (expected for lease-based queues). Otherwise it is `concurrent`, which fails the run.
+
 Each run writes `<out>/<tag>.events.tsv` (raw timeline) and `<out>/<tag>.json` (config + verdict).
 
 ## Supported queues
