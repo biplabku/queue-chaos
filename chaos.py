@@ -35,7 +35,7 @@ BACKENDS = {
     "faktory": dict(image="contribsys/faktory:1.10.0", port=7440, inner=7419, env={},
                     url="tcp://127.0.0.1:7440", probe=None),
 }
-CHECKER_VERSION = "0.5"
+CHECKER_VERSION = "0.6"
 LATE_MS = 30_000  # a job whose first START comes this long after the last fault ended counts as a late start  # bump whenever classification logic changes; report.py never pools versions
 now_ms = lambda: int(time.time() * 1000)
 
@@ -542,7 +542,11 @@ def analyze(events, jobs, end_ms, stuck_ms):
     execs = defaultdict(list)    # job -> [[wid, start, end]]
     for kind, job, wid, ts in sorted(events, key=lambda e: e[3]):
         if kind == "START":
-            execs[job].append([wid, ts, None])
+            execs[job].append([wid, ts, None, None])
+        elif kind == "CANCEL":   # handler stopped without finishing: ends the interval, not a completion
+            for x in reversed(execs[job]):
+                if x[0] == wid and x[2] is None and x[3] is None:
+                    x[3] = ts; break
         elif kind == "END":
             for x in reversed(execs[job]):
                 if x[0] == wid and x[2] is None:
@@ -584,8 +588,8 @@ def analyze(events, jobs, end_ms, stuck_ms):
                 res["dup_unexplained"].append(j)
         if any(x[2] is None and x[0] in killed for x in xs) and len(xs) > 1:
             res["redelivered"].append(j)
-        # interval of an execution: until END, else until its worker was killed, else run end
-        iv = [(x[1], x[2] or killed.get(x[0], end_ms)) for x in xs]
+        # interval of an execution: until END or CANCEL, else until its worker was killed, else run end
+        iv = [(x[1], x[2] or x[3] or killed.get(x[0], end_ms)) for x in xs]
         pairs = [(i, k) for i in range(len(iv)) for k in range(i + 1, len(iv))
                  if iv[i][0] < iv[k][1] and iv[k][0] < iv[i][1]]
         bug = [(i, k) for i, k in pairs

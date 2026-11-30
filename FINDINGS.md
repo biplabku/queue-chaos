@@ -477,3 +477,33 @@ never-started / started-but-no-END (killed alongside the poison job):
 - graphile-worker term-long: NEW - jobs aborted by graceful shutdown stay locked (failJob not awaited); repro + fix
   in repros/graphile-shutdown (stock 4/4 locked in 4/4 trials, fixed 0/4). Draft upstream/graphile-worker-shutdown-issue.md.
 - Remaining: dramatiq broker-restart lost 8 (1/3 runs), arq pause lost 8-12.
+
+## D14 phase-triggered faults (2026-11-29, 171 runs, checker 0.5, results-d14/)
+- Sidekiq term-start `concurrent=8` was a checker artifact: CANCEL did not end an execution interval, so a job
+  Sidekiq had already interrupted counted as running until process EXIT (~0.5 s later). Fixed (CANCEL now ends the
+  interval). Re-analysis of D10/poison/resource/triage/D14: no fail-class change except Sidekiq 8->0; D10 river pause
+  lease_overlap 2->0.
+- Agenda term-start dups/concurrent also occur with `--fault none` (control-none-s1: 60 dup_unexplained, 49 concurrent,
+  400 jobs, 8 s long jobs). Same mechanism as agenda#1824, amplified by our lockLifetime 10 s (default 10 min). Not new.
+- **apalis-postgres: live workers' running jobs re-run concurrently, no faults.** Heartbeat is only sent from
+  `Persisted::poll_ready` (apalis-core src/backend/persistence/mod.rs), so `apalis.workers.last_seen` goes stale on
+  busy/idle-waiting live workers (sampled up to 140 s with a 30 s interval; 538 s at defaults), then
+  `reenqueue_orphaned` hands their Running jobs to other workers.
+  - 60 s orphan, 70 s jobs, apalis 1.2.0: 12/30 long jobs dup_unexplained, all 3 seeds (control-none-long70-s{1,2,3}).
+  - Same on apalis 1.3.0 (released 2026-11-28): 9/30 (control-none-long70-v130-s1).
+  - **Defaults** (30 s x 10 = 300 s), apalis 1.3.0 + apalis-postgres 1.2.0, 12 jobs of 360 s:
+    jobs 0-3 started on w0.1 at t=0, re-started on w1.1/w2.1 at t=300.1 s while w0.1 was still running them, w0.1
+    finished them at 360 s; 0 and 3 ran a third time at 600 s. concurrent=10, dup_unexplained=6
+    (control-defaults-long360-v130-s1). w2.1 started nothing until t=300 s despite free slots.
+  - With 60 s orphan and 8 s jobs: clean (control-none-stuck60-s1). Upstream main: persistence/mod.rs unchanged since
+    2026-09-15 (6fa9da1). Closest issue apalis#530 (0.7, blocking handler); ours is async `tokio::time::sleep`.
+  - Correction (same day): the earlier apalis matrix cells use 300 ms jobs, well under the orphan timeout, and are
+    not affected. Of 54 older apalis runs, the only unexplained dups/overlaps are 5 harsh-mix runs and 1 disk-full run,
+    all with 4 s long jobs and a 6 s orphan timeout; labelled "likely #832, not separated" in GUARANTEES.
+  - Reported as apalis-dev/apalis#832 (2026-11-29).
+  - Checker 0.6: CANCEL ends an execution interval (Sidekiq term-start fix above).
+  - **Standalone repro (repros/apalis-pg-heartbeat, no harness code, default Config, apalis 1.3.0):** 3 worker
+    processes x concurrency 4, 12 tasks of 360 s. t=0 A starts 0-3, B 10-11 (4-9 pending despite free slots);
+    t=300 B starts 1,2 and C starts 0 while A still runs them; t=360 A finishes 0-3 and starts 5 (running on C)
+    and B starts 4 the same moment A does. A's last_seen age climbed to 287 s; after t=300 another worker went stale
+    up to 212 s (runs/3w-12t/hb.txt). One run with 2 workers x 4 tasks (all on A): no re-run (runs/2w-4t).

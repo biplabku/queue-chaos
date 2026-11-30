@@ -113,7 +113,7 @@ at a fault. Treat it as a lead and read the timeline (`awk -F'\t' '$2 == <id> ||
 
 Known limits: broker events count only at the moment they happen. A job whose two runs both fall inside one
 disk-full window shows as unexplained even though the failed completion write explains it. Overlap uses the same
-rule: a run without `END` counts as running until its worker's `KILL`/`EXIT` is logged.
+rule: a run without `END` or `CANCEL` counts as running until its worker's `KILL`/`EXIT` is logged.
 
 `concurrent` vs `lease_overlap`: two runs of a job overlap in time (a run lasts from `START` to `END`, or to its
 worker's kill/exit, or to the end of the run). If one of the workers was paused or partitioned for longer than the
@@ -178,6 +178,7 @@ Full workflow: [examples/workflow.yml](examples/workflow.yml). A matrix over sev
 | Solid Queue | [#842](https://github.com/rails/solid_queue/issues/842) | running jobs released and re-run after a finalize failure (async mode) | open |
 | Agenda | [#1824](https://github.com/agenda/agenda/issues/1824) | job runs twice with default `lockLimit`, no faults needed | open |
 | apalis-redis | [#127](https://github.com/apalis-dev/apalis-redis/issues/127) | worker exits on a short Redis restart | open |
+| apalis | [#832](https://github.com/apalis-dev/apalis/issues/832) | long task re-run by a second worker while its own worker is still running it (Postgres, defaults) | open |
 
 Every claim has the data behind it in [FINDINGS.md](FINDINGS.md) (dated, retracted results kept visible) and a
 repro under [`repros/`](repros). Found a bug with queue-chaos? Open an issue here with the upstream link and I'll add it.

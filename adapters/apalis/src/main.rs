@@ -95,7 +95,7 @@ async fn main() {
             apalis_postgres::PostgresStorage::setup(&pool).await.expect("setup");
             let cfg = apalis_postgres::Config::default()
                 .heartbeat_interval(heartbeat())
-                .missed_heartbeats(2);
+                .missed_heartbeats(env_u64("CHAOS_MISSED", 2) as usize);
             let mut storage = apalis_postgres::PostgresStorage::new(&pool).with_config(cfg);
             match cmd {
                 Some("enqueue") => {
@@ -128,7 +128,7 @@ async fn main() {
             let conn = apalis_redis::connect(url.as_str()).await.expect("redis connect");
             let cfg = apalis_redis::Config::default()
                 .heartbeat_interval(heartbeat())
-                .missed_heartbeats(2);
+                .missed_heartbeats(env_u64("CHAOS_MISSED", 2) as usize);
             let mut storage = apalis_redis::RedisStorage::new(conn).with_config(cfg);
             match cmd {
                 Some("enqueue") => {

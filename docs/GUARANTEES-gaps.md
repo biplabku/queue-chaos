@@ -14,6 +14,8 @@
   (2) broker events explain a duplicate only at their timestamps, so two runs inside one disk-full window
   show as dup_unexplained (pg-boss, good_job). Drain must exceed each
   queue's recovery interval (kombu restore sweep ~100 s; celery default restart looked lossy at 60 s).
+- apalis harsh-mix runs (4 s long jobs, 6 s orphan timeout): 5 runs with 3-6 dup_unexplained and 1-3 concurrent.
+  Likely apalis#832 (heartbeat stall), not separated from the mixed faults. D14 apalis term-start dups likewise.
 - Design question, not a bug: apalis orphan recovery re-enqueues a crashing job with no attempt limit (crash loop).
 - Mixed-fault good_job runs (results-harsh/good_job) were in development mode; do not cite them.
 
