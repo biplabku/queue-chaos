@@ -1,0 +1,11 @@
+defaults t1: ENDS 600/600 stranded_acks=0 conn_errors=18
+defaults t2: ENDS 600/600 stranded_acks=0 conn_errors=14
+defaults t3: ENDS 600/600 stranded_acks=0 conn_errors=14
+defaults t4: ENDS 600/600 stranded_acks=0 conn_errors=10
+defaults t5: ENDS 600/600 stranded_acks=0 conn_errors=11
+defaults t6: ENDS 600/600 stranded_acks=0 conn_errors=12
+defaults t7: ENDS 600/600 stranded_acks=0 conn_errors=17
+defaults t8: ENDS 600/600 stranded_acks=0 conn_errors=13
+defaults t9: ENDS 600/600 stranded_acks=0 conn_errors=10
+defaults t10: ENDS 600/600 stranded_acks=0 conn_errors=15
+DONE

@@ -1,0 +1,5 @@
+#!/bin/sh
+# runs the stock queue-chaos dramatiq adapter with the patched dramatiq package first on sys.path
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export PYTHONPATH="$HERE/patched${PYTHONPATH:+:$PYTHONPATH}"
+exec "$HERE/../../adapters/dramatiq/adapter" "$@"

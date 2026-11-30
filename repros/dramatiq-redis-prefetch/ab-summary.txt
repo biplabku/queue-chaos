@@ -1,0 +1,17 @@
+stock t1: ENDS 600/600 stranded_acks=0 conn_errors=8
+patched t1: ENDS 600/600 stranded_acks=0 conn_errors=16
+stock t2: ENDS 600/600 stranded_acks=0 conn_errors=15
+patched t2: ENDS 600/600 stranded_acks=0 conn_errors=13
+stock t3: ENDS 596/600 stranded_acks=4 conn_errors=10
+patched t3: ENDS 596/600 stranded_acks=4 conn_errors=13
+stock t4: ENDS 600/600 stranded_acks=0 conn_errors=11
+patched t4: ENDS 600/600 stranded_acks=0 conn_errors=9
+stock t5: ENDS 600/600 stranded_acks=0 conn_errors=15
+patched t5: ENDS 600/600 stranded_acks=0 conn_errors=15
+stock t6: ENDS 600/600 stranded_acks=0 conn_errors=7
+patched t6: ENDS 600/600 stranded_acks=0 conn_errors=14
+stock t7: ENDS 600/600 stranded_acks=0 conn_errors=11
+patched t7: ENDS 600/600 stranded_acks=0 conn_errors=12
+stock t8: ENDS 600/600 stranded_acks=0 conn_errors=14
+patched t8: ENDS 600/600 stranded_acks=0 conn_errors=10
+DONE
