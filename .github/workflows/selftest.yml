@@ -7,7 +7,7 @@ on:
 jobs:
   rq-kill:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Adapter venv (rq)
@@ -22,8 +22,5 @@ jobs:
           seeds: 2
           duration: 20
           source: .
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: queue-chaos-results
-          path: queue-chaos-results/
+          # same rq setup as the matrix runs (6 x 1, supervised, long drain)
+          extra-args: --workers 6 --concurrency 1 --stuck-ms 10000 --drain 150 --supervise
