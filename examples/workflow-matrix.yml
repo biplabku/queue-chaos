@@ -1,0 +1,27 @@
+# Several faults in parallel. Each job gets its own runner, so no port clashes.
+name: queue-chaos-matrix
+on:
+  schedule:
+    - cron: "0 5 * * 1"   # weekly; chaos runs are slower than unit tests
+  workflow_dispatch:
+jobs:
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false        # see every fault's result, not just the first failure
+      matrix:
+        fault: [kill, term, pause, broker-restart, partition]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install your queue client and adapter deps
+        run: pip install -r requirements.txt
+      - uses: biplabku/queue-chaos@v1.0.0rc1
+        with:
+          adapter: ./chaos/adapter
+          broker: redis
+          fault: ${{ matrix.fault }}
+          seeds: 3
+          duration: 30
+          # long jobs so faults hit work in progress; drain longer than your recovery interval
+          extra-args: --long-every 20 --long-ms 5000 --stuck-ms 10000 --drain 120 --supervise

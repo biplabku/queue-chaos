@@ -2,4 +2,5 @@
 # Wrapper so chaos.py can exec the SolidQueue adapter like any other binary.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 export BUNDLE_GEMFILE="$DIR/Gemfile" BUNDLE_PATH="$DIR/vendor/bundle"
-cd "$DIR" && exec /opt/homebrew/opt/ruby/bin/ruby -rbundler/setup "$DIR/adapter.rb" "$@"
+[ -z "${RUBY:-}" ] && [ -x /opt/homebrew/opt/ruby/bin/ruby ] && RUBY=/opt/homebrew/opt/ruby/bin/ruby  # macOS: system ruby is too old
+cd "$DIR" && exec "${RUBY:-ruby}" -rbundler/setup "$DIR/adapter.rb" "$@"

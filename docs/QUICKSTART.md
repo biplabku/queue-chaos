@@ -72,7 +72,7 @@ def chaos(job_id, work_ms):
 
     queue-chaos --adapter ./chaos/adapter --backend redis --fault kill --seed 1
 
-Backends: redis, postgres, mongo, faktory. Faults: none, kill, term, pause, broker-restart, partition, diskfull, mix. `queue-chaos --help` lists the rest. Results (events, broker dump, JSON) go to `results/`.
+Backends: redis, postgres, mongo, faktory. Faults: none, kill, term, pause, broker-restart, partition, diskfull, clockskew, clockjump, cmdhold, mix (recipes in [EXAMPLES.md](EXAMPLES.md)). `queue-chaos --help` lists the rest. Results (events, broker dump, JSON) go to `results/`.
 
 Output is one line per run:
 
@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install -r requirements.txt
-      - uses: biplabku/queue-chaos@main
+      - uses: biplabku/queue-chaos@v1.0.0rc1
         with:
           adapter: ./chaos/adapter
           broker: redis
