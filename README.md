@@ -67,7 +67,7 @@ More recipes: **[docs/EXAMPLES.md](docs/EXAMPLES.md)**. Writing an adapter for y
 |---|---|---|
 | `none` | baseline, must report zero problems | |
 | `kill` | SIGKILL a random worker, then restart it | `--fault-every`, `--faults` |
-| `term` | SIGTERM (graceful shutdown) with a deadline | `--grace-s` |
+| `term` | SIGTERM (graceful shutdown) with a deadline | `--grace-s`, `--term-scope group\|main` (whole process group, like systemd; or main process only, like `docker stop`) |
 | `pause` | SIGSTOP a worker longer than its lease, then SIGCONT | `--pause-s`, `--stuck-ms` |
 | `broker-restart` | `docker restart` the broker container | |
 | `partition` | cut workers off from the broker for a while | `--partition-s` |

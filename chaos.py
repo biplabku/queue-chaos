@@ -273,7 +273,13 @@ class Run:
             # graceful shutdown (deploy/scale-down): SIGTERM, the adapter runs the queue's own
             # shutdown with a CHAOS_GRACE_MS budget; in-flight jobs still running when it expires
             # are cancelled (their futures dropped / tasks aborted). Harness backstop: SIGKILL.
-            sig(p, signal.SIGTERM)
+            if self.a.term_scope == "main":
+                # only the process we started (docker stop / Kubernetes style); its children are
+                # left to the queue's own shutdown. Default "group" = systemd KillMode=control-group.
+                try: os.kill(p.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError, AttributeError, TypeError): pass
+            else:
+                sig(p, signal.SIGTERM)
             self.log("TERM", -1, wid, now_ms())
             try:
                 p.wait(timeout=self.a.grace_s + 3.0)
@@ -644,6 +650,8 @@ def main():
     ap.add_argument("--fault-every", type=float, default=3.0)
     ap.add_argument("--pause-s", type=float, default=5.0)
     ap.add_argument("--partition-s", type=float, default=5.0, help="duration of each network partition")
+    ap.add_argument("--term-scope", choices=["group", "main"], default="group",
+                    help="term fault: SIGTERM the worker's process group (default) or only its main process")
     ap.add_argument("--grace-s", type=float, default=1.0,
                     help="term fault: graceful-shutdown budget passed to the adapter (CHAOS_GRACE_MS)")
     ap.add_argument("--fault-window", type=float, default=20.0)
