@@ -44,7 +44,8 @@ jobs:
         if: matrix.queue == 'river'
         run: cd adapters/river && go build -o river-adapter .
       - name: Environment
-        run: { uname -a; nproc; free -m; docker version --format '{{.Server.Version}}'; } | tee env.txt
+        run: |
+          { uname -a; nproc; free -m; docker version --format '{{.Server.Version}}'; } | tee env.txt
       - name: Run cells
         run: experiments/run_linux_replication.sh ${{ matrix.queue }}
       - name: Upload
