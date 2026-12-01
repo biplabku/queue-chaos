@@ -1,0 +1,57 @@
+name: linux-replication
+# Re-runs selected D10 cells on GitHub's Ubuntu runners to check that the macOS results are not a Docker Desktop
+# artifact. Same flags and seeds as experiments/run_d10.sh; results uploaded as artifacts.
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-replication]
+    paths: [.github/workflows/linux-replication.yml, experiments/run_linux_replication.sh]
+jobs:
+  replicate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        queue: [sidekiq, arq, graphile-worker, huey, river]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Docker images
+        run: docker pull redis:7.2 & docker pull postgres:16 & docker pull ghcr.io/shopify/toxiproxy:2.9.0 & wait
+      - name: Setup (python adapters)
+        if: matrix.queue == 'arq' || matrix.queue == 'huey'
+        run: |
+          python3 -m venv adapters/${{ matrix.queue }}/.venv
+          adapters/${{ matrix.queue }}/.venv/bin/pip install -r adapters/${{ matrix.queue }}/requirements.txt
+      - uses: ruby/setup-ruby@v1
+        if: matrix.queue == 'sidekiq'
+        with: { ruby-version: "4.0" }
+      - name: Setup (sidekiq)
+        if: matrix.queue == 'sidekiq'
+        run: cd adapters/sidekiq && BUNDLE_PATH=vendor/bundle bundle install
+      - uses: actions/setup-node@v4
+        if: matrix.queue == 'graphile-worker'
+        with: { node-version: "22" }
+      - name: Setup (graphile-worker)
+        if: matrix.queue == 'graphile-worker'
+        run: npm ci --prefix adapters/graphile-worker
+      - uses: actions/setup-go@v5
+        if: matrix.queue == 'river'
+        with: { go-version-file: adapters/river/go.mod }
+      - name: Setup (river)
+        if: matrix.queue == 'river'
+        run: cd adapters/river && go build -o river-adapter .
+      - name: Environment
+        run: { uname -a; nproc; free -m; docker version --format '{{.Server.Version}}'; } | tee env.txt
+      - name: Run cells
+        run: experiments/run_linux_replication.sh ${{ matrix.queue }}
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-linux-${{ matrix.queue }}
+          path: |
+            results-linux/
+            env.txt
