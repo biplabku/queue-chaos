@@ -521,7 +521,7 @@ def dump_broker(backend, cname):
     return out
 
 
-def analyze(events, jobs, end_ms, stuck_ms):
+def analyze(events, jobs, end_ms, stuck_ms, contract="at-least-once"):
     # a worker that was killed OR exited on its own stops executing at that moment
     killed = {e[2]: e[3] for e in events if e[0] in ("KILL", "EXIT")}
     pauses = defaultdict(list)   # wid -> [(pause_ts, resume_ts)]
@@ -558,7 +558,7 @@ def analyze(events, jobs, end_ms, stuck_ms):
                 if x[0] == wid and x[2] is None:
                     x[2] = ts; break
     res = dict(jobs=jobs, completed_once=0, lost=[], dup_complete=[], dup_unexplained=[], concurrent=[], lease_overlap=[], redelivered=[],
-               recovery_ms=[], late_start=[])
+               recovery_ms=[], late_start=[], lost_by_contract=[])
     broker = [e[3] for e in events if e[0] in ("BROKER_DOWN", "BROKER_UP", "PARTITION_START", "PARTITION_END", "DISK_FULL", "DISK_FREE", "CLOCK_SKEW", "CLOCK_RESET", "CLOCK_JUMP")]
     worker_faults = defaultdict(list)   # wid -> [ts] of KILL/EXIT/PAUSE
     for e in events:
@@ -606,6 +606,21 @@ def analyze(events, jobs, end_ms, stuck_ms):
         for a_, b_ in zip(xs, xs[1:]):
             if a_[2] is None and a_[0] in killed and b_[1] >= killed[a_[0]]:
                 res["recovery_ms"].append(b_[1] - killed[a_[0]])
+    # Documented at-most-once contract: a job that STARTed on a worker that was then killed or exited, and never
+    # completed, is lost as the library documents ("lost_by_contract"). Jobs that never started stay "lost".
+    if contract == "at-most-once":
+        deaths = defaultdict(list)
+        for e in events:
+            if e[0] in ("KILL", "EXIT"):
+                deaths[e[2]].append(e[3])
+        keep = []
+        for j in res["lost"]:
+            xs = execs.get(j, [])
+            if xs and any(t >= xs[-1][1] for t in deaths[xs[-1][0]]):
+                res["lost_by_contract"].append(j)
+            else:
+                keep.append(j)
+        res["lost"] = keep
     # late starts: first START more than LATE_MS after the last fault ended (stranded, then recovered late)
     marks = [e[3] for e in events if e[0] in ("KILL", "TERM", "PAUSE", "RESUME", "BROKER_UP", "PARTITION_END",
                                               "DISK_FREE", "CLOCK_RESET", "CLOCK_JUMP")]
@@ -621,6 +636,9 @@ def analyze(events, jobs, end_ms, stuck_ms):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
+    ap.add_argument("--contract", choices=["at-least-once", "at-most-once"], default="at-least-once",
+                    help="the queue's documented delivery guarantee. at-most-once: jobs that started on a worker that "
+                         "was then killed or exited are reported as lost_by_contract, not lost (see docs/contracts.json)")
     ap.add_argument("--backend", choices=BACKENDS, default="redis")
     ap.add_argument("--fault", choices=["none", "kill", "term", "pause", "broker-restart", "partition", "diskfull", "clockskew", "clockjump", "mix", "cmdhold"], default="none")
     ap.add_argument("--hold", action="append", default=[], help="cmdhold rule CMD[:ARGPAT]:ms[:prob] (repeatable); see tools/resp_hold.py")
@@ -702,7 +720,7 @@ def main():
         broker_state = dump_broker(a.backend, cname)
         sh("docker", "rm", "-f", cname, TOXI_NAME, check=False)
         sh("docker", "network", "rm", NET, check=False)
-    res = analyze(r.events, r.enqueued, r.end_ms, a.stuck_ms)
+    res = analyze(r.events, r.enqueued, r.end_ms, a.stuck_ms, a.contract)
     os.makedirs(a.out, exist_ok=True)
     tag = f"{a.backend}-{a.fault}-seed{a.seed}-{int(time.time())}"
     with open(f"{a.out}/{tag}.events.tsv", "w") as f:
@@ -723,7 +741,8 @@ def main():
           f"dup_complete={len(res['dup_complete'])} dup_unexplained={len(res['dup_unexplained'])} concurrent={len(res['concurrent'])} "
           f"lease_overlap={len(res['lease_overlap'])} "
           f"redelivered={len(res['redelivered'])} worker_exits={len(r.exits)}"
-          f"{recovery_summary(res)}")
+          + (f" lost_by_contract={len(res['lost_by_contract'])}" if a.contract == "at-most-once" else "")
+          + recovery_summary(res))
     if res["lost"]:
         left = leftover_keys(broker_state)
         if left:

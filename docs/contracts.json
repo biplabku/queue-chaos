@@ -1,0 +1,23 @@
+{
+ "_comment": "Documented crash guarantee per queue, used by scripts/paper_tables.py --contracts and chaos.py --contract. Only queues whose docs say in-flight jobs are dropped (or failed without retry) on a crash are at-most-once; everything else defaults to at-least-once. Quotes verified 2026-11-30 (paper/QUOTES.md).",
+ "sidekiq": {
+  "contract": "at-most-once",
+  "quote": "If Sidekiq crashes while processing that job, it is lost forever.",
+  "source": "https://github.com/sidekiq/sidekiq/wiki/Reliability"
+ },
+ "celery/default": {
+  "contract": "at-most-once",
+  "quote": "the default behavior is to acknowledge the message in advance, just before it's executed",
+  "source": "https://docs.celeryq.dev/en/stable/userguide/tasks.html"
+ },
+ "huey": {
+  "contract": "at-most-once",
+  "quote": "tasks that are mid-execution are lost and will not be retried automatically.",
+  "source": "https://huey.readthedocs.io/en/latest/guide.html"
+ },
+ "solid_queue": {
+  "contract": "at-most-once",
+  "quote": "jobs in progress will be marked as failed so that they can be inspected",
+  "source": "https://github.com/rails/solid_queue/blob/main/README.md"
+ }
+}

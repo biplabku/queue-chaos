@@ -93,6 +93,11 @@ Poison jobs (a job that crashes its worker every time) are switched on in the ad
 | `dup_complete` | completed more than once | ℹ️ allowed under at-least-once |
 | `lease_overlap` | overlap because a paused worker outlived its lease | ℹ️ inherent to leases |
 | `redelivered` | re-run after its worker was killed | ✅ expected |
+| `lost_by_contract` | with `--contract at-most-once`: started on a worker that was then killed or exited, never completed (the loss the queue documents) | ℹ️ allowed by the contract |
+
+Tell the checker your queue's documented guarantee with `--contract at-most-once` (default `at-least-once`).
+Only jobs that **started** on a worker that then died move to `lost_by_contract`; jobs that never started stay `lost`.
+The guarantees used in the study, with the doc quotes, are in [docs/contracts.json](docs/contracts.json).
 
 ### How duplicates are classified
 
