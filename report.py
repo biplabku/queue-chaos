@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Aggregate queue-chaos result files into a table with 95% confidence intervals.
 
-Usage: python3 report.py [results_dir ...]     (default: every results*/ directory)
+Usage: python3 report.py [results_dir ...] [--csv PATH] (default: every results*/ directory)
 
 Rows are grouped by (queue, backend, mode, fault). Each failure class is reported as
 jobs_affected / jobs_total over all runs in the group, with a Wilson score interval.
 Treat it as descriptive: jobs within one run are not independent, so the
 interval is narrower than a per-run analysis would give.
 """
-import glob, json, math, os, re, sys
+import argparse
+import csv
+import glob
+import json
+import math
+import os
+import re
 from collections import defaultdict
 
 CHECKER_VERSION = os.environ.get("CHECKER_VERSION", "0.3")  # e.g. CHECKER_VERSION=0.2 for the v0.2 table
@@ -30,12 +36,12 @@ def queue_name(cfg):
     return m.group(1) if m else "?"
 
 
-def main():
-    dirs = sys.argv[1:] or sorted(d for d in glob.glob("results*") if "archive" not in d)
+def collect_groups(dirs):
     groups = defaultdict(lambda: {"runs": 0, "jobs": 0, "exits": 0, "faults": 0, **{c: 0 for c in CLASSES}})
     for d in dirs:
         for f in glob.glob(os.path.join(d, "*.json")):
-            r = json.load(open(f))
+            with open(f) as handle:
+                r = json.load(handle)
             if r.get("checker_version") != CHECKER_VERSION:
                 continue  # never pool runs from different checker versions
             cfg, res = r["config"], r["result"]
@@ -50,20 +56,48 @@ def main():
             g["faults"] += r.get("faults_injected", 0)
             for c in CLASSES:
                 g[c] += len(res.get(c, []))
-    hdr = ["queue", "backend", "mode", "fault", "runs", "faults/run", "jobs"] + CLASSES + ["worker_exits"]
-    print("| " + " | ".join(hdr) + " |")
-    print("|" + "---|" * len(hdr))
+    return groups
+
+
+def table_rows(groups, *, csv_output=False):
+    header = ["queue", "backend", "mode", "fault", "runs", "faults/run", "jobs"]
+    for name in CLASSES:
+        header.append(name)
+        if csv_output:
+            header.extend([name + "_low", name + "_high"])
+    yield header + ["worker_exits"]
+
     for key in sorted(groups):
         g = groups[key]
-        cells = []
+        q, b, m, f, sup = key
+        fpr = f"{g['faults']/g['runs']:.1f}" if CHECKER_VERSION >= "0.3" else "n/a"
+        cells = [q, b, m, f + (" (" + sup + ")" if sup else ""), g["runs"], fpr, g["jobs"]]
         for c in CLASSES:
             k, n = g[c], g["jobs"]
             lo, hi = wilson(k, n)
-            cells.append(f"{100*k/n:.1f}% [{100*lo:.1f}–{100*hi:.1f}]" if k else "0")
-        q, b, m, f, sup = key
-        fpr = f"{g['faults']/g['runs']:.1f}" if CHECKER_VERSION >= "0.3" else "n/a"
-        print(f"| {q} | {b} | {m} | {f}{' (' + sup + ')' if sup else ''} | {g['runs']} | {fpr} | {g['jobs']} | "
-              + " | ".join(cells) + f" | {g['exits']} |")
+            rate = 100 * k / n if n else 0.0
+            if csv_output:
+                cells.extend([f"{rate:.1f}", f"{100*lo:.1f}", f"{100*hi:.1f}"])
+            else:
+                cells.append(f"{rate:.1f}% [{100*lo:.1f}–{100*hi:.1f}]" if k else "0")
+        yield cells + [g["exits"]]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("dirs", nargs="*", help="result directories (defaults to results*/)")
+    parser.add_argument("--csv", metavar="PATH", help="also write CSV with rate, low and high as percentages")
+    args = parser.parse_intermixed_args()
+    groups = collect_groups(args.dirs or sorted(d for d in glob.glob("results*") if "archive" not in d))
+    rows = table_rows(groups)
+    header = next(rows)
+    print("| " + " | ".join(header) + " |")
+    print("|" + "---|" * len(header))
+    for row in rows:
+        print("| " + " | ".join(map(str, row)) + " |")
+    if args.csv:
+        with open(args.csv, "w", encoding="utf-8", newline="") as handle:
+            csv.writer(handle).writerows(table_rows(groups, csv_output=True))
 
 
 if __name__ == "__main__":
