@@ -19,7 +19,7 @@ Each adapter has a small `adapter` wrapper script; set up its dependencies once.
 
 | Language | Adapters | Setup |
 |---|---|---|
-| 🐍 Python | celery, dramatiq, huey, arq | `python3 -m venv adapters/celery/.venv && adapters/celery/.venv/bin/pip install -r adapters/celery/requirements.txt` |
+| 🐍 Python | celery, dramatiq, huey, arq, procrastinate | `python3 -m venv adapters/celery/.venv && adapters/celery/.venv/bin/pip install -r adapters/celery/requirements.txt` |
 | 🐍 Python | rq | `python3 -m venv adapters/rq/.venv && adapters/rq/.venv/bin/pip install rq redis` |
 | 💎 Ruby | sidekiq, resque, good_job, solid_queue | `cd adapters/sidekiq && BUNDLE_PATH=vendor/bundle bundle install` (Ruby 3.x; set `RUBY=/path/to/ruby` if the one on PATH is older) |
 | 🟩 Node | bullmq, pg-boss, graphile-worker, agenda | `npm install --prefix adapters/bullmq` |
