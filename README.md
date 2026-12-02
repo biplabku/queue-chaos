@@ -182,8 +182,8 @@ Full workflow: [examples/workflow.yml](examples/workflow.yml). A matrix over sev
 | Dramatiq | [#925](https://github.com/Bogdanp/dramatiq/issues/925) | messages stranded in a live worker's ack set after a Redis restart | open |
 | Solid Queue | [#842](https://github.com/rails/solid_queue/issues/842) | running jobs released and re-run after a finalize failure (async mode) | open |
 | Agenda | [#1824](https://github.com/agenda/agenda/issues/1824) | job runs twice with default `lockLimit`, no faults needed | open |
-| apalis-redis | [#127](https://github.com/apalis-dev/apalis-redis/issues/127) | worker exits on a short Redis restart | open |
-| apalis | [#832](https://github.com/apalis-dev/apalis/issues/832) | long task re-run by a second worker while its own worker is still running it (Postgres, defaults) | open |
+| apalis-redis | [#127](https://github.com/apalis-dev/apalis-redis/issues/127) | worker exits on a short Redis restart | maintainer asked for a reconnect example + guide ([#128](https://github.com/apalis-dev/apalis-redis/pull/128), [website#30](https://github.com/apalis-dev/website/pull/30)), in review |
+| apalis-postgres | [#141](https://github.com/apalis-dev/apalis-postgres/issues/141) (moved from apalis#832) | long task re-run by a second worker while its own worker is still running it (Postgres, defaults) | open |
 
 Every claim has the data behind it in [FINDINGS.md](FINDINGS.md) (dated, retracted results kept visible) and a
 repro under [`repros/`](repros). Found a bug with queue-chaos? Open an issue here with the upstream link and I'll add it.

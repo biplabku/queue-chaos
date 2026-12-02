@@ -26,3 +26,4 @@ repros/graphile-restart/adapter-patched/
 repros/graphile-shutdown/ad-*/
 *.egg-info/
 repros/dramatiq-redis-prefetch/patched/
+adapters/BRIEF.md
