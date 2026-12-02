@@ -1,0 +1,26 @@
+name: New queue adapter
+description: Ask for (or offer to write) an adapter for another job queue
+labels: [adapter]
+body:
+  - type: input
+    id: queue
+    attributes:
+      label: Queue
+      description: Name, link, language and broker (e.g. "Hangfire, .NET, SQL Server").
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Delivery guarantees it claims
+      description: At-most-once, at-least-once, exactly-once? Link the docs if you can.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Will you write it?
+      options:
+        - Yes, I'd like to write it
+        - Maybe, with some help
+        - No, just requesting it
+    validations:
+      required: true

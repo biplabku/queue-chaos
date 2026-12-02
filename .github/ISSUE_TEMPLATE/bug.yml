@@ -1,0 +1,26 @@
+name: Bug in queue-chaos
+description: The harness, checker or an adapter does something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The full queue-chaos command and its result line(s).
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: queue-chaos version or commit, OS, Docker version, adapter and queue version.
+    validations:
+      required: true

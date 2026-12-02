@@ -1,0 +1,24 @@
+name: I found a queue bug with queue-chaos
+description: Add an upstream bug you found with queue-chaos to the README table
+labels: [found-bug]
+body:
+  - type: input
+    id: upstream
+    attributes:
+      label: Upstream issue or PR
+      description: Link to the report on the queue's own tracker. Please report it there first.
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: One-line summary
+      description: What goes wrong, under which fault (e.g. "job lost when a worker is killed during ack").
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Command and results
+      description: The queue-chaos command(s), seeds and result lines that show it.
+      render: text
