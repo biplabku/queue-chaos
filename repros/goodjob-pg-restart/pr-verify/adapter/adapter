@@ -1,0 +1,5 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the GoodJob adapter like any other binary.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+export BUNDLE_GEMFILE="$DIR/Gemfile" BUNDLE_PATH="$DIR/vendor/bundle"
+cd "$DIR" && exec /opt/homebrew/opt/ruby/bin/ruby -rbundler/setup "$DIR/adapter.rb" "$@"

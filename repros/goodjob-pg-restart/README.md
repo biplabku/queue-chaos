@@ -30,6 +30,8 @@ Possible fix: treat a process as inactive only if its advisory lock is gone AND 
 than EXPIRED_INTERVAL; live processes re-take their lock / refresh on reconnect.
 
 ## PR verification (2026-11-29): good_job installed from the PR branch vs main (pr-verify/ adapter copy)
+To rerun: `GOOD_JOB_PATH=/path/to/good_job` (checkout of the PR branch or main) before `bundle install` in `pr-verify/adapter`.
+
 | Strategy | main | PR branch |
 |---|---|---|
 | skiplocked | 4/4 in 3/3 trials | 0/4 in 3/3 trials |

@@ -1,0 +1,5 @@
+source "https://rubygems.org"
+# Point GOOD_JOB_PATH at a local good_job checkout (PR branch or main).
+gem "good_job", path: ENV.fetch("GOOD_JOB_PATH")
+gem "rails", "~> 8.0"
+gem "pg"
