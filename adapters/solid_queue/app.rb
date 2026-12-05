@@ -33,6 +33,13 @@ end
 
 class ChaosJob < ActiveJob::Base
   queue_as :chaos
+  # Feature mode (feature mode): CHAOS_LIMIT_KEYS=K -> limits_concurrency to: 1 per key (id % K), Solid Queue's
+  # default duration unless CHAOS_LIMIT_DURATION_S is set. Off by default; study runs never set it.
+  if (CHAOS_K = ENV["CHAOS_LIMIT_KEYS"].to_i) > 0
+    opts = { to: 1, key: ->(id, _ms) { "k#{id % CHAOS_K}" } }
+    opts[:duration] = ENV["CHAOS_LIMIT_DURATION_S"].to_i.seconds if ENV["CHAOS_LIMIT_DURATION_S"]
+    limits_concurrency(**opts)
+  end
   retry_on StandardError, wait: 1.second, attempts: 25
   def perform(id, ms)
     emit("START", id)

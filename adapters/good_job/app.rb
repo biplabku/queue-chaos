@@ -33,6 +33,13 @@ end
 class ChaosJob < ActiveJob::Base
   queue_as :chaos
   retry_on StandardError, wait: 1.second, attempts: 25
+  # Feature mode (feature mode): CHAOS_LIMIT_KEYS=K -> GoodJob perform_limit 1 per key (id % K). Exceeding the limit
+  # raises before perform (no START line) and is retried every 1 s. Off by default; study runs never set it.
+  if (CHAOS_K = ENV["CHAOS_LIMIT_KEYS"].to_i) > 0
+    include GoodJob::ActiveJobExtensions::Concurrency
+    good_job_control_concurrency_with(perform_limit: 1, key: -> { "k#{arguments.first % CHAOS_K}" })
+    retry_on GoodJob::ActiveJobExtensions::Concurrency::ConcurrencyExceededError, wait: 1.second, attempts: Float::INFINITY
+  end
   def perform(id, ms)
     emit("START", id)
     pe = ENV["CHAOS_POISON_EVERY"].to_i
