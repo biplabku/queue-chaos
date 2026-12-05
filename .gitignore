@@ -27,3 +27,4 @@ repros/graphile-shutdown/ad-*/
 *.egg-info/
 repros/dramatiq-redis-prefetch/patched/
 adapters/BRIEF.md
+experiments/mutants/work-pgboss/

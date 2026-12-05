@@ -21,3 +21,19 @@ pg-boss #925 (stale complete settles newer attempt: commit-level, histories iden
 reconnect (fetch falls back to polling; latency only), Asynq 0.13.1 (forced-shutdown timing, requeued either way).
 
 Also measured (open, not a fixed bug): RQ multi-queue dequeue (rq#1716, #2079): 1 queue (LMOVE + intermediate queue) vs 2 queues (BLPOP), partition/kill/term.
+
+## D12b extension corpus — selection rule fixed 2026-12-05, before any search or run
+Scope: the 18 study libraries (BullMQ, Graphile Worker, pg-boss, Agenda, Celery+kombu, RQ, arq, Dramatiq, Huey,
+Sidekiq, Resque, GoodJob, Solid Queue, Faktory, Asynq, River, Oban, apalis). Source: each project's own repo
+(CHANGELOG/release notes + closed issues/PRs), fixes released 2023-01-01..2026-12-05.
+Include every bug that (1) was fixed in a released version (fixed version known, buggy version = the release
+before), (2) has a delivery symptom: job lost, run twice, run concurrently, stuck/never run, worker stops
+consuming, and (3) has a trigger the harness can produce: kill, term, pause, broker/DB restart, partition,
+disk full, clock skew/jump, a held broker command, or plain load. Exclude only features the adapters do not use
+(flows, batches, rate limiting, UI) and fixes with no buggy release. Already in D12 (#1-6) are not repeated.
+Every included bug is replayed (buggy vs fixed, same settings, >= 3 seeds per version) and every outcome is
+reported, including misses and bugs we could not build. The candidate list is frozen in D12b-candidates.md
+before the first replay run.
+
+D12 extension runs (2026-12-05): river-0.48.0-pause-s6 lost 305 with late_max_s=766 (longer than the run) and s7
+printed no result under 4 parallel instances: harness artifact; both re-run alone on instance 1 and clean (rerun2).
