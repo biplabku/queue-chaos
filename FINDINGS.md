@@ -507,3 +507,10 @@ never-started / started-but-no-END (killed alongside the poison job):
     t=300 B starts 1,2 and C starts 0 while A still runs them; t=360 A finishes 0-3 and starts 5 (running on C)
     and B starts 4 the same moment A does. A's last_seen age climbed to 287 s; after t=300 another worker went stale
     up to 212 s (runs/3w-12t/hb.txt). One run with 2 workers x 4 tasks (all on A): no re-run (runs/2w-4t).
+
+**2026-12-06: Celery loses jobs on graceful shutdown with default acks (term fault)**
+`queue-chaos check celery --faults kill,term --quick` in CI (ubuntu-latest, Celery 5.6.3, kombu 5.6.2, Redis,
+grace 1 s, seed 1), on biplabku/queue-chaos-demo: defaults (`task_acks_late=False`) lost 2 of 100 on term
+(run 47689310870); with `task_acks_late=True` and `task_reject_on_worker_lost=True`, 0 of 100 (fix-acks branch).
+Mechanism: tasks still running when the grace period expires get SIGKILL; under early ack they were already acked.
+One seed per config; the same mechanism as the kill result of 2026-11-25. Not a Celery bug: documented ack semantics.

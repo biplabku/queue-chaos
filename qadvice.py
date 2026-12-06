@@ -16,6 +16,14 @@ RULES = [
          text="acks_late is on, so this may be a late redelivery, not a loss: kombu 5.6.2 sweeps unacked messages "
               "about every 100 s whatever visibility_timeout is. Re-run with a longer --drain before concluding.",
          source="FINDINGS.md 2026-11-26 (Celery restore delay)"),
+    dict(preset="celery", faults=("term",), anomaly="lost",
+         when=lambda s, b: not s.get("task_acks_late"),
+         text="Set task_acks_late=True and task_reject_on_worker_lost=True. A graceful shutdown (SIGTERM) that "
+              "outlasts its grace period ends in SIGKILL, and with the defaults the tasks still running were already "
+              "acked, so they are lost. Measured: Celery 5.6.3 on Redis, 1 s grace, lost 2 of 100 with the defaults, "
+              "0 of 100 with both settings (FINDINGS 2026-12-06). Also give workers a shutdown timeout longer than "
+              "your longest task.",
+         source="FINDINGS.md 2026-12-06 (term with default acks)"),
     dict(preset="celery", faults=("broker-restart",), anomaly="lost",
          when=lambda s, b: b == "redis" and s.get("kombu") == "5.7.0",
          text="kombu 5.7.0: the worker exits when the Redis broker restarts (celery/celery#11054), so queued jobs "

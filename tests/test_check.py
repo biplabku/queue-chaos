@@ -73,11 +73,17 @@ class AdviceTests(unittest.TestCase):
         self.assertIn("drain", qadvice.advise("celery", "kill", {"lost"}, s, "redis")[0])
         self.assertEqual(qadvice.advise("celery", "kill", {"lost"}, s, "rabbitmq"), [])
 
+    def test_celery_lost_on_term_without_acks_late(self):
+        out = qadvice.advise("celery", "term", {"lost"}, {"task_acks_late": False}, "redis")
+        self.assertEqual(len(out), 1)
+        self.assertIn("SIGTERM", out[0])
+        self.assertEqual(qadvice.advise("celery", "term", {"lost"}, {"task_acks_late": True}, "redis"), [])
+
     def test_rq_has_no_unmeasured_advice(self):
         self.assertEqual(qadvice.advise("rq", "kill", {"lost"}, {"retry": 0}, "redis"), [])
 
     def test_no_rule_no_advice(self):
-        self.assertEqual(qadvice.advise("celery", "term", {"lost"}, {"task_acks_late": False}, "redis"), [])
+        self.assertEqual(qadvice.advise("celery", "pause", {"lost"}, {"task_acks_late": False}, "redis"), [])
         self.assertEqual(qadvice.advise("celery", "kill", set(), {"task_acks_late": False}, "redis"), [])
 
     def test_short_visibility_timeout_warning(self):

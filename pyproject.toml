@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "queue-chaos"
-version = "1.1.0"
+version = "1.1.1"
 description = "Fault-injection checker for background job queues (lost, duplicate and concurrent job execution)"
 readme = "README.md"
 requires-python = ">=3.8"

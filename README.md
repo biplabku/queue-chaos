@@ -23,7 +23,7 @@ queue-chaos check celery --app proj.celery:app --quick
 In CI it's one step ([action](action.yml), [presets](docs/PRESETS.md)):
 
 ```yaml
-- uses: biplabku/queue-chaos@v1.1.0
+- uses: biplabku/queue-chaos@v1.1.1
   with: { preset: celery, app: proj.celery:app, quick: "true" }
 ```
 
