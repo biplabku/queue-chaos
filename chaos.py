@@ -34,6 +34,10 @@ BACKENDS = {
     # Faktory is itself the job server (no client tools in the image): readiness = TCP connect from the host
     "faktory": dict(image="contribsys/faktory:1.10.0", port=7440, inner=7419, env={},
                     url="tcp://127.0.0.1:7440", probe=None),
+    # RabbitMQ (AMQP). Slow to boot, so it gets a longer readiness wait.
+    "rabbitmq": dict(image="rabbitmq:3.13", port=5690, inner=5672, env={},
+                     url="amqp://guest:guest@127.0.0.1:5690//",
+                     probe="amqp", tries=240),
 }
 CHECKER_VERSION = "0.6"
 LATE_MS = 30_000  # a job whose first START comes this long after the last fault ended counts as a late start  # bump whenever classification logic changes; report.py never pools versions
@@ -42,7 +46,7 @@ now_ms = lambda: int(time.time() * 1000)
 # Network partitions go through Toxiproxy: workers -> proxy -> broker; the producer talks to the broker directly.
 TOXIPROXY_IMAGE = "ghcr.io/shopify/toxiproxy:2.9.0"
 TOXI_API = "http://127.0.0.1:8475"
-PROXY_PORT = {"redis": 6395, "postgres": 5445, "mongo": 27445, "faktory": 7445}
+PROXY_PORT = {"redis": 6395, "postgres": 5445, "mongo": 27445, "faktory": 7445, "rabbitmq": 5695}
 NET = "queue-chaos-net"
 # Process groups of every worker ever spawned. A crashed run must never leave workers behind:
 # orphans keep consuming jobs from later runs on the same ports and silently corrupt results.
@@ -116,6 +120,15 @@ def start_backend(name, proxied=False):
     probe = b.get("probe", ["redis-cli", "ping"] if name == "redis" else ["pg_isready", "-U", "postgres"])
 
     def ready():
+        if probe == "amqp":
+            # AMQP protocol header; a booted broker answers with connection.start. (Running rabbitmq-diagnostics
+            # in the container while it boots can crash it, so no docker exec here.)
+            try:
+                with socket.create_connection(("127.0.0.1", b["port"]), timeout=2) as c:
+                    c.sendall(b"AMQP\x00\x00\x09\x01")
+                    return c.recv(1) == b"\x01"
+            except OSError:
+                return False
         if probe is None:  # host TCP connect
             try:
                 socket.create_connection(("127.0.0.1", b["port"]), timeout=1).close()
@@ -123,7 +136,7 @@ def start_backend(name, proxied=False):
             except OSError:
                 return False
         return sh("docker", "exec", cname, *probe, check=False).returncode == 0
-    for _ in range(60):
+    for _ in range(b.get("tries", 60)):
         if ready():
             time.sleep(1 if name == "redis" else 2)
             if not proxied:
@@ -634,6 +647,9 @@ def analyze(events, jobs, end_ms, stuck_ms, contract="at-least-once"):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        import qcheck
+        return qcheck.main(sys.argv[2:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--adapter", required=True, help="path to adapter binary")
     ap.add_argument("--contract", choices=["at-least-once", "at-most-once"], default="at-least-once",

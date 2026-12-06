@@ -1,5 +1,8 @@
 # D12b build notes (2026-12-05)
 
+Make new work copies with `mkwork.sh <lib> <version>` (validates its arguments; an unchecked one-off copy once left
+stray `<version>-/<lib>/` folders in the repo root, 2026-12-06), then pin the version inside the copy.
+
 Replays are built, not run. All dirs under experiments/historical/work/. Script: experiments/historical/run_d12b.sh (QC_INSTANCE=3, output results-d12b/).
 Pinned-version check = version read from the loaded package (node require, pip list, bundle exec Gem.loaded_specs, mix Application.spec, Cargo.lock);
 adapter start check = syntax/compile + start up to the first broker connect (no broker running).

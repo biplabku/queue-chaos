@@ -1,0 +1,5 @@
+#!/bin/sh
+# Wrapper so chaos.py can exec the preset. Uses the python queue-chaos runs under (QC_PYTHON),
+# because that environment is the one that has the user's app dependencies installed.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec "${QC_PYTHON:-python3}" "$DIR/adapter.py" "$@"

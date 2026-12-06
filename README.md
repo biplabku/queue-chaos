@@ -1,6 +1,7 @@
 # queue-chaos
 
 [![selftest](https://github.com/biplabku/queue-chaos/actions/workflows/selftest.yml/badge.svg)](https://github.com/biplabku/queue-chaos/actions/workflows/selftest.yml)
+[![pypi](https://img.shields.io/pypi/v/queue-chaos?color=3776AB)](https://pypi.org/project/queue-chaos/)
 ![python](https://img.shields.io/badge/python-3.8%2B-3776AB?logo=python&logoColor=white)
 ![deps](https://img.shields.io/badge/orchestrator%20deps-stdlib%20only-success)
 ![queues](https://img.shields.io/badge/queues-19-orange)
@@ -9,6 +10,24 @@
 Fault-injection checker for background job queues. It runs your queue's real workers against a real broker in
 Docker, breaks things on purpose (kills workers, restarts Redis/Postgres, cuts the network, fills the disk, skews
 the clock...) and then checks every single job: did it run? did it run twice? did two workers run it at the same time?
+
+**Test your own Celery or RQ app in one command** (no glue code; it keeps your settings and swaps in a throwaway broker):
+
+```bash
+pip install queue-chaos
+queue-chaos check celery --app proj.celery:app --quick
+```
+
+![queue-chaos check: default Celery settings lose jobs on a worker kill; acks_late + reject_on_worker_lost fixes it](https://raw.githubusercontent.com/biplabku/queue-chaos/main/docs/img/demo.gif)
+
+In CI it's one step ([action](action.yml), [presets](docs/PRESETS.md)):
+
+```yaml
+- uses: biplabku/queue-chaos@v1.1.0
+  with: { preset: celery, app: proj.celery:app, quick: "true" }
+```
+
+For any other queue, write a small adapter (below); 19 are included to copy from.
 
 ```text
 $ queue-chaos --adapter adapters/sidekiq/adapter --backend redis --fault kill \
@@ -48,7 +67,7 @@ worker process can be tested.
 Needs Docker and Python 3.8+.
 
 ```bash
-pip install git+https://github.com/biplabku/queue-chaos      # gives the queue-chaos command
+pip install queue-chaos                                      # gives the queue-chaos command
 git clone https://github.com/biplabku/queue-chaos && cd queue-chaos
 
 # set up one adapter (RQ here), then run a baseline and a fault
@@ -60,6 +79,24 @@ queue-chaos --adapter adapters/rq/adapter --backend redis --fault kill --seed 1
 Exit code is `1` if any job was lost or ran concurrently, so it drops into CI as is.
 More recipes: **[docs/EXAMPLES.md](docs/EXAMPLES.md)**. Writing an adapter for your own queue:
 **[docs/QUICKSTART.md](docs/QUICKSTART.md)**.
+
+## Test your own app (presets)
+
+For Celery and rq you do not have to write an adapter. Point `check` at your app; it runs a no-fault baseline and
+each fault with a few seeds against a throwaway broker container and prints a verdict per fault (about 5 minutes).
+Install queue-chaos in the same environment as your app (Celery or rq and their broker client must be importable).
+
+```bash
+queue-chaos check celery --app myproj.celery:app --quick                       # 1 seed per fault
+queue-chaos check celery --app myproj.celery:app --broker rabbitmq --faults kill,term,broker-restart --seeds 3
+queue-chaos check celery --app myproj.celery:app --env DJANGO_SETTINGS_MODULE=myproj.settings --pre-import django
+queue-chaos check rq --app jobs:queue --retry 3 --job-timeout 60 --json out.json --junit out.xml
+```
+
+Your own settings (acks_late, prefetch, visibility_timeout, ...) are kept; only the broker URL is replaced.
+Exit code `1` means a lost, unexplained-duplicate or concurrent job; plain duplicates are reported, not failed.
+Try it on [`examples/celery-app`](examples/celery-app) and [`examples/rq-app`](examples/rq-app).
+Flags and details: **[docs/PRESETS.md](docs/PRESETS.md)**.
 
 ## Faults
 

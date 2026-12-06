@@ -1,14 +1,26 @@
 name: queue-chaos
-description: Run queue-chaos fault injection against your job queue adapter and fail on lost or duplicate execution.
+description: Fault-test your job queue (Celery, RQ, or any adapter) in CI and fail on lost, duplicate or concurrent jobs.
 branding:
   icon: zap
   color: red
 inputs:
+  preset:
+    description: "Test your own app without an adapter: celery or rq (see docs/PRESETS.md). Set this or adapter."
+    default: ""
+  app:
+    description: "preset mode: import path of your app, e.g. proj.celery:app"
+    default: ""
+  faults:
+    description: "preset mode: comma-separated faults"
+    default: "kill,term,broker-restart"
+  quick:
+    description: "preset mode: one seed per fault"
+    default: "false"
   adapter:
-    description: Path to your adapter executable (see docs/QUICKSTART.md)
-    required: true
+    description: Path to your adapter executable (see docs/QUICKSTART.md). Set this or preset.
+    default: ""
   broker:
-    description: Broker started in docker for the run (redis, postgres, mongo, faktory)
+    description: Broker started in docker for the run (redis, rabbitmq, postgres, mongo, faktory)
     default: redis
   fault:
     description: none, kill, term, pause, broker-restart, partition, diskfull, mix
@@ -23,18 +35,39 @@ inputs:
     description: Extra arguments passed to queue-chaos
     default: ""
   source:
-    description: pip requirement for queue-chaos
-    default: "git+https://github.com/biplabku/queue-chaos"
+    description: "pip requirement for queue-chaos (default: this action's own code at the referenced tag)"
+    default: ""
 runs:
   using: composite
   steps:
+    # Preset mode imports the user's app, so it must use the Python their requirements were installed into.
     - uses: actions/setup-python@v5
+      if: inputs.preset == ''
       with:
         python-version: "3.12"
     - name: Install queue-chaos
       shell: bash
-      run: pip install "${{ inputs.source }}"
-    - name: Run
+      run: python3 -m pip install "${{ inputs.source || github.action_path }}"
+    - name: Run preset check
+      if: inputs.preset != ''
+      shell: bash
+      env:
+        QC_PRESET: ${{ inputs.preset }}
+        QC_APP: ${{ inputs.app }}
+        QC_BROKER: ${{ inputs.broker }}
+        QC_FAULTS: ${{ inputs.faults }}
+        QC_SEEDS: ${{ inputs.seeds }}
+        QC_QUICK: ${{ inputs.quick }}
+        QC_EXTRA: ${{ inputs.extra-args }}
+      run: |
+        args=(check "$QC_PRESET" --broker "$QC_BROKER" --faults "$QC_FAULTS" --seeds "$QC_SEEDS"
+              --json queue-chaos-results/check.json --junit queue-chaos-results/junit.xml)
+        [ -n "$QC_APP" ] && args+=(--app "$QC_APP")
+        [ "$QC_QUICK" = "true" ] && args+=(--quick)
+        mkdir -p queue-chaos-results
+        queue-chaos "${args[@]}" $QC_EXTRA
+    - name: Run adapter check
+      if: inputs.preset == ''
       shell: bash
       env:
         QC_ADAPTER: ${{ inputs.adapter }}
@@ -44,6 +77,7 @@ runs:
         QC_DURATION: ${{ inputs.duration }}
         QC_EXTRA: ${{ inputs.extra-args }}
       run: |
+        [ -n "$QC_ADAPTER" ] || { echo "::error::set either preset or adapter"; exit 2; }
         rc=0
         for seed in $(seq 1 "$QC_SEEDS"); do
           queue-chaos --adapter "$QC_ADAPTER" --backend "$QC_BROKER" --fault "$QC_FAULT" \

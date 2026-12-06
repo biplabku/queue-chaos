@@ -28,3 +28,8 @@ repros/graphile-shutdown/ad-*/
 repros/dramatiq-redis-prefetch/patched/
 adapters/BRIEF.md
 experiments/mutants/work-pgboss/
+
+# stray per-version build copies (see experiments/historical/mkwork.sh)
+/[0-9]*.[0-9]*-*/
+build/
+.DS_Store
