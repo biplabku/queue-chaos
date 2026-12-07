@@ -5,6 +5,8 @@ import time
 
 import procrastinate
 
+stuck_s = max(1.0, int(os.environ.get("CHAOS_STUCK_MS", "10000")) / 1000)
+
 app = procrastinate.App(
     connector=procrastinate.PsycopgConnector(conninfo=os.environ["CHAOS_URL"]),
     import_paths=["chaosjob"],
@@ -34,3 +36,17 @@ async def chaos(job_id: int, work_ms: int):
         emit("CANCEL", job_id)
         raise
     emit("END", job_id)
+
+
+@app.periodic(cron="* * * * * *")
+@app.task(
+    name="retry_stalled_jobs",
+    queue="chaos",
+    queueing_lock="retry_stalled_jobs",
+)
+async def retry_stalled_jobs(timestamp: int):
+    for job in await app.job_manager.get_stalled_jobs(
+        queue="chaos",
+        seconds_since_heartbeat=stuck_s,
+    ):
+        await app.job_manager.retry_job(job)

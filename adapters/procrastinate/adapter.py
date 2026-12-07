@@ -1,7 +1,11 @@
 # CHAOS_POISON_EVERY/CHAOS_POISON: poison-job test (crash kills the executing process; raise throws) (procrastinate: the worker process dies)
 """queue-chaos adapter for Procrastinate 3.12.0 (Postgres). Protocol: see ../../README.md.
 
-CHAOS_STUCK_MS -> stalled_worker_timeout (seconds, min 1; update_heartbeat_interval = stalled_worker_timeout / 3).
+CHAOS_STUCK_MS -> stalled_worker_timeout (seconds, min 1; update_heartbeat_interval = stalled_worker_timeout / 3)
+  and seconds_since_heartbeat for periodic stalled-job recovery: a @app.periodic task runs every second
+  (`cron="* * * * * *"`, `queueing_lock="retry_stalled_jobs"`) and calls
+  `app.job_manager.get_stalled_jobs(queue="chaos", seconds_since_heartbeat=stuck_s)` + `retry_job(job)`
+  to re-enqueue `doing` jobs left behind by killed workers.
 CHAOS_GRACE_MS -> shutdown_graceful_timeout (seconds; jobs still running past the deadline have their asyncio
   task cancelled, print CANCEL, and are aborted/retried by Procrastinate).
 Non-default settings:
@@ -15,9 +19,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from chaosjob import app, chaos
+from chaosjob import app, chaos, stuck_s
 
-stuck_s = max(1.0, int(os.environ.get("CHAOS_STUCK_MS", "10000")) / 1000)
 grace_s = int(os.environ.get("CHAOS_GRACE_MS", "3000")) / 1000
 
 
