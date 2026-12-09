@@ -1,0 +1,9 @@
+stock t1: messages=200 fetches=276 drops=55 ran=171 missing=29 duplicated=0 stranded_acks=29
+stock t2: messages=200 fetches=268 drops=53 ran=158 missing=42 duplicated=0 stranded_acks=42
+stock t3: messages=200 fetches=269 drops=53 ran=157 missing=43 duplicated=0 stranded_acks=43
+fix t1: messages=200 fetches=273 drops=54 ran=152 missing=48 duplicated=0 stranded_acks=48
+fix t2: messages=200 fetches=277 drops=55 ran=160 missing=40 duplicated=0 stranded_acks=40
+fix t3: messages=200 fetches=293 drops=58 ran=154 missing=46 duplicated=0 stranded_acks=46
+fix2 t1: messages=200 fetches=213 drops=42 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix2 t2: messages=200 fetches=217 drops=43 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix2 t3: messages=200 fetches=194 drops=38 ran=200 missing=0 duplicated=0 stranded_acks=0
