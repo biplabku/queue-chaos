@@ -4,7 +4,8 @@ A TCP proxy in front of Redis forwards every command. When the client sends the
 dispatch script with the "fetch" command, the proxy arms; it drops the next reply
 from Redis (the script has already run) and closes both sockets, every Nth fetch.
 Then: did every message run exactly once, and is this broker's ack set empty?
-Usage: python run.py <messages> <drop_every_nth_fetch>
+Usage: python run.py <messages> <drop_every_nth_fetch> [delay_ms]
+With delay_ms, every message is enqueued with that delay, so it goes through the delay queue.
 """
 import socket, sys, threading, time, collections
 import dramatiq, redis
@@ -13,6 +14,7 @@ from dramatiq import Worker
 import dramatiq.worker as dw
 
 N, EVERY = int(sys.argv[1]), int(sys.argv[2])
+DELAY = int(sys.argv[3]) if len(sys.argv) > 3 else None
 REDIS, PROXY = ("127.0.0.1", 6379), ("127.0.0.1", 6380)
 stats = collections.Counter()
 
@@ -66,15 +68,16 @@ def work(n):
 
 direct = RedisBroker(host=REDIS[0], port=REDIS[1])
 for n in range(N):
-    direct.enqueue(work.message(n).copy(queue_name="default"))
+    direct.enqueue(work.message(n).copy(queue_name="default"), delay=DELAY)
 w = Worker(broker, worker_threads=4); w.start()
-deadline = time.time() + 60
+deadline = time.time() + 90
 while time.time() < deadline and sum(runs.values()) < N:
     time.sleep(0.5)
 time.sleep(3)
 w.stop()
-acks = redis.Redis(*REDIS).smembers(f"dramatiq:__acks__.{broker.broker_id}.default")
+r = redis.Redis(*REDIS)
+acks = r.smembers(f"dramatiq:__acks__.{broker.broker_id}.default") | r.smembers(f"dramatiq:__acks__.{broker.broker_id}.default.DQ")
 missing = [n for n in range(N) if runs[n] == 0]
 dup = [n for n in range(N) if runs[n] > 1]
-print(f"messages={N} fetches={stats['fetches']} drops={stats['drops']} ran={sum(1 for n in range(N) if runs[n])} "
+print(f"delay={DELAY} messages={N} fetches={stats['fetches']} drops={stats['drops']} ran={sum(1 for n in range(N) if runs[n])} "
       f"missing={len(missing)} duplicated={len(dup)} stranded_acks={len(acks)}")

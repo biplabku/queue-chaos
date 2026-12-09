@@ -1,0 +1,11 @@
+fix t1: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=15 requeued=0
+fix t2: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=13 requeued=0
+fix t3: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=16 requeued=0
+fix t4: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=13 requeued=0
+fix t5: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=16 requeued=0
+fix t6: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=13 requeued=0
+fix t7: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=11 requeued=0
+fix t8: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=14 requeued=0
+fix t9: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=12 requeued=0
+fix t10: ENDS 600/600 dup_starts=0 stranded_acks=0 conn_errors=17 requeued=0
+DONE

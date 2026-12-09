@@ -1,0 +1,17 @@
+stock delay=0 t1: delay=None messages=200 fetches=386 drops=77 ran=161 missing=39 duplicated=0 stranded_acks=39
+stock delay=0 t2: delay=None messages=200 fetches=369 drops=73 ran=164 missing=36 duplicated=0 stranded_acks=36
+stock delay=0 t3: delay=None messages=200 fetches=372 drops=74 ran=156 missing=44 duplicated=0 stranded_acks=44
+stock delay=2000 t1: delay=2000 messages=200 fetches=381 drops=76 ran=165 missing=35 duplicated=0 stranded_acks=35
+stock delay=2000 t2: delay=2000 messages=200 fetches=382 drops=76 ran=160 missing=40 duplicated=0 stranded_acks=40
+stock delay=2000 t3: delay=2000 messages=200 fetches=374 drops=74 ran=153 missing=47 duplicated=0 stranded_acks=47
+fix delay=0 t1: delay=None messages=200 fetches=214 drops=42 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t2: delay=None messages=200 fetches=231 drops=46 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t3: delay=None messages=200 fetches=231 drops=46 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t4: delay=None messages=200 fetches=266 drops=53 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t5: delay=None messages=200 fetches=196 drops=39 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t6: delay=None messages=200 fetches=256 drops=51 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t7: delay=None messages=200 fetches=279 drops=55 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=0 t8: delay=None messages=200 fetches=191 drops=38 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=2000 t1: delay=2000 messages=200 fetches=317 drops=63 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=2000 t2: delay=2000 messages=200 fetches=198 drops=39 ran=200 missing=0 duplicated=0 stranded_acks=0
+fix delay=2000 t3: delay=2000 messages=200 fetches=222 drops=44 ran=200 missing=0 duplicated=0 stranded_acks=0

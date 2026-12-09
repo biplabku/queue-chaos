@@ -1,0 +1,1 @@
+../ad-defaults/adapter.py

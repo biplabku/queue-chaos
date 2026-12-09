@@ -1,0 +1,4 @@
+#!/bin/sh
+# Same adapter, run on the fixed dramatiq fork (dramatiq#925 fix branch); set DRAMATIQ_FORK_VENV.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+exec "${DRAMATIQ_FORK_VENV:?set to the fork venv}/bin/python" "$HERE/adapter.py" "$@"
