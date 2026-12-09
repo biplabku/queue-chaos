@@ -1,0 +1,33 @@
+--- a/dist/sql/failJobs.js
++++ b/dist/sql/failJobs.js
+@@ -22,7 +22,7 @@
+ locked_at = null,
+ payload = coalesce(el->'payload', jobs.payload)
+ from json_array_elements($2::json) as els(el)
+-where id = (el->>'jobId')::bigint and locked_by = $1::text
++where id = (el->>'jobId')::bigint and locked_by = $1::text and attempts = (el->>'attempts')::int
+ returning *
+ )
+ update ${escapedWorkerSchema}._private_job_queues as job_queues
+@@ -33,6 +33,7 @@
+                 poolId,
+                 JSON.stringify(specsWithQueues.map(({ job, message, replacementPayload }) => ({
+                     jobId: job.id,
++                    attempts: job.attempts,
+                     message,
+                     payload: replacementPayload,
+                 }))),
+@@ -51,11 +52,12 @@
+ locked_at = null,
+ payload = coalesce(el->'payload', jobs.payload)
+ from json_array_elements($2::json) as els(el)
+-where id = (el->>'jobId')::bigint and locked_by = $1::text;`,
++where id = (el->>'jobId')::bigint and locked_by = $1::text and attempts = (el->>'attempts')::int;`,
+             values: [
+                 poolId,
+                 JSON.stringify(specsWithoutQueues.map(({ job, message, replacementPayload }) => ({
+                     jobId: job.id,
++                    attempts: job.attempts,
+                     message,
+                     payload: replacementPayload,
+                 }))),

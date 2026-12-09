@@ -1,0 +1,11 @@
+{"jobs":20,"work2Ms":10000,"conc":4,"drops":20,"runnerExited":false,"a1Writes":23,"staleReplayHitRelockedAttempt":3,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":10000,"conc":4,"drops":0,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":20,"drops":20,"runnerExited":false,"a1Writes":33,"staleReplayHitRelockedAttempt":13,"jobsStartedMoreThan2":8,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":20,"drops":20,"runnerExited":false,"a1Writes":29,"staleReplayHitRelockedAttempt":9,"jobsStartedMoreThan2":6,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":20,"drops":20,"runnerExited":false,"a1Writes":33,"staleReplayHitRelockedAttempt":13,"jobsStartedMoreThan2":8,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":27,"staleReplayHitRelockedAttempt":7,"jobsStartedMoreThan2":7,"overlappingRuns":7,"leftInQueue":0,"leftSample":[]}
+FIX {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+FIX {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+FIX {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":35,"staleReplayHitRelockedAttempt":15,"jobsStartedMoreThan2":15,"overlappingRuns":15,"leftInQueue":0,"leftSample":[]}
+{"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":29,"staleReplayHitRelockedAttempt":9,"jobsStartedMoreThan2":9,"overlappingRuns":9,"leftInQueue":0,"leftSample":[]}
