@@ -1,0 +1,9 @@
+main t1: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4 W1_EXIT 0
+fix t1: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0 W1_EXIT 0
+main t2: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4 W1_EXIT 0
+fix t2: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0 W1_EXIT 0
+main t3: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4 W1_EXIT 0
+fix t3: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0 W1_EXIT 0
+main t4: locked_after_shutdown=4/4 rows_left_after_2nd_worker=4 W1_EXIT 0
+fix t4: locked_after_shutdown=0/4 rows_left_after_2nd_worker=0 W1_EXIT 0
+DONE
