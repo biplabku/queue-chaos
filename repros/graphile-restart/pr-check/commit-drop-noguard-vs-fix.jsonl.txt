@@ -1,0 +1,7 @@
+noguard t1 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":33,"staleReplayHitRelockedAttempt":13,"jobsStartedMoreThan2":13,"overlappingRuns":13,"leftInQueue":0,"leftSample":[]}
+fix t1 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+noguard t2 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":34,"staleReplayHitRelockedAttempt":14,"jobsStartedMoreThan2":14,"overlappingRuns":14,"leftInQueue":0,"leftSample":[]}
+fix t2 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+noguard t3 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":30,"staleReplayHitRelockedAttempt":10,"jobsStartedMoreThan2":10,"overlappingRuns":10,"leftInQueue":0,"leftSample":[]}
+fix t3 {"jobs":20,"work2Ms":15000,"conc":40,"drops":20,"runnerExited":false,"a1Writes":20,"staleReplayHitRelockedAttempt":0,"jobsStartedMoreThan2":0,"overlappingRuns":0,"leftInQueue":0,"leftSample":[]}
+DONE

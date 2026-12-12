@@ -1,0 +1,14 @@
+main s1 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+fix s1 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+main s2 jobs=600 faults=3 completed_once=444 lost=156 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+jobs=160 _private_tasks=1
+fix s2 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+main s3 jobs=600 faults=3 completed_once=80 lost=520 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+jobs=528 _private_tasks=1
+fix s3 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+main s4 jobs=600 faults=3 completed_once=185 lost=415 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=3
+jobs=424 _private_tasks=1
+fix s4 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+main s5 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+fix s5 jobs=600 faults=3 completed_once=600 lost=0 dup_complete=0 dup_unexplained=0 concurrent=0 lease_overlap=0 redelivered=0 worker_exits=0
+DONE
