@@ -176,6 +176,7 @@ Each run writes `<out>/<tag>.events.tsv` (raw timeline) and `<out>/<tag>.json` (
 | Dramatiq | Python | Redis | [`adapters/dramatiq`](adapters/dramatiq) |
 | Huey | Python | Redis | [`adapters/huey`](adapters/huey) |
 | arq | Python | Redis | [`adapters/arq`](adapters/arq) |
+| Procrastinate | Python | Postgres | [`adapters/procrastinate`](adapters/procrastinate) |
 | Sidekiq | Ruby | Redis | [`adapters/sidekiq`](adapters/sidekiq) |
 | Resque | Ruby | Redis | [`adapters/resque`](adapters/resque) |
 | GoodJob | Ruby | Postgres | [`adapters/good_job`](adapters/good_job) |
