@@ -1,0 +1,9 @@
+main(4.24.2 63915bb) prod advisory t1: starts=8 jobs_started_twice=4/4
+main(4.24.2 63915bb) prod skiplocked t1: starts=4 jobs_started_twice=0/4
+main(4.24.2 63915bb) prod hybrid t1: starts=4 jobs_started_twice=0/4
+main(4.24.2 63915bb) prod advisory t2: starts=8 jobs_started_twice=4/4
+main(4.24.2 63915bb) prod skiplocked t2: starts=4 jobs_started_twice=0/4
+main(4.24.2 63915bb) prod hybrid t2: starts=4 jobs_started_twice=0/4
+main(4.24.2 63915bb) prod advisory t3: starts=8 jobs_started_twice=4/4
+main(4.24.2 63915bb) prod skiplocked t3: starts=4 jobs_started_twice=0/4
+DONE
