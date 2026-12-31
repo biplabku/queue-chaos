@@ -1,0 +1,10 @@
+{
+  "name": "queue-chaos-first-worker",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.24.0 <25 || >=26.15.1 <27" },
+  "dependencies": {
+    "@primitivesystemsdev/first-worker": "0.81.0",
+    "pg": "8.23.1"
+  }
+}
