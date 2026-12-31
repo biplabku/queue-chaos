@@ -1,0 +1,3 @@
+#!/bin/sh
+dir="$(cd "$(dirname "$0")" && pwd)" || exit 1
+exec node "$dir/adapter.mjs" "$@"
